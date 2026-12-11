@@ -45,12 +45,21 @@ fn temp() -> PathBuf {
     fs::create_dir(&root).unwrap();
     root
 }
-fn fixture() -> Queue {
+fn fixture(throttle: bool) -> Queue {
     use serde_json::json;
     let root = temp();
     let tools = tools();
     let mut formats = vec![];
     for (ext, vcodec, acodec) in [("mp4", "mpeg4", "aac"), ("webm", "libvpx-vp9", "libopus")] {
+        // A large source and fixed blocks leave time for cancellation after a real disk write.
+        if throttle && ext == "webm" {
+            continue;
+        }
+        let source = if throttle {
+            "testsrc2=s=640x360:d=16"
+        } else {
+            "testsrc2=s=320x180:d=2"
+        };
         let path = root.join(format!("source.{ext}"));
         assert!(std::process::Command::new(tools.join("ffmpeg.exe"))
             .args([
@@ -59,11 +68,15 @@ fn fixture() -> Queue {
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc2=s=320x180:d=2",
+                source,
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=duration=2",
+                if throttle {
+                    "sine=duration=16"
+                } else {
+                    "sine=duration=2"
+                },
                 "-c:v",
                 vcodec,
                 "-c:a",
@@ -91,7 +104,7 @@ fn wait_until(mut condition: impl FnMut() -> bool) {
 }
 
 fn check_format(format: &str, expected: &[&str]) {
-    let q = fixture();
+    let q = fixture(false);
     let root = q.folder.clone();
     let mut req = request();
     if format != "MP3" {
@@ -167,7 +180,7 @@ fn webm_streams() {
 #[test]
 #[ignore = "requires media tools"]
 fn extractor_error() {
-    let q = fixture();
+    let q = fixture(false);
     fs::write(q.folder.join("fixture.json"), "invalid json").unwrap();
     let id = q.add(request()).unwrap();
     wait_until(|| q.list()[0].state != Status::Active);
@@ -181,7 +194,8 @@ fn extractor_error() {
 #[test]
 #[ignore = "requires media tools"]
 fn concurrency_cancel_pause_resume() {
-    let q = fixture();
+    let q = fixture(true);
+    assert!(fs::metadata(q.folder.join("source.mp4")).unwrap().len() > 524288);
     fs::write(q.folder.join("throttle"), "").unwrap();
     let mut ids = vec![];
     for quality in ["128 kbps", "192 kbps", "320 kbps"] {
@@ -193,7 +207,7 @@ fn concurrency_cancel_pause_resume() {
     wait_until(|| {
         q.list()
             .iter()
-            .filter(|m| m.received > 0. && m.percent < 100.)
+            .filter(|m| m.received >= 0.262144 && m.percent < 100.)
             .count()
             == 2
     });
@@ -207,9 +221,12 @@ fn concurrency_cancel_pause_resume() {
     wait_until(|| q.tasks.lock().unwrap()[0].running.is_none());
     assert_eq!(q.list()[2].state, Status::Paused);
     let work = q.tasks.lock().unwrap()[0].work.clone();
-    assert!(fs::read_dir(work)
+    let bytes: u64 = fs::read_dir(work)
         .unwrap()
-        .any(|f| f.unwrap().metadata().unwrap().len() > 0));
+        .map(|f| f.unwrap().metadata().unwrap().len())
+        .sum();
+    println!("Paused with {bytes} bytes on disk");
+    assert!(bytes >= 262144);
     wait_until(|| q.list()[0].received > 0.);
     for id in &ids[1..] {
         q.control(Some(*id), Action::Remove).unwrap()
@@ -266,10 +283,17 @@ fn windows_job_kills_descendants() {
         unsafe { WaitForSingleObject(descendant.as_raw_handle(), 200) },
         258
     );
+    assert!(parent.try_wait().unwrap().is_none());
     drop(job);
     assert_eq!(
         unsafe { WaitForSingleObject(descendant.as_raw_handle(), 5000) },
         0
     );
-    assert!(!parent.wait().unwrap().success());
+    // KILL_ON_JOB_CLOSE can return zero. Verify bounded termination of both handles.
+    assert_eq!(
+        unsafe { WaitForSingleObject(parent.as_raw_handle(), 5000) },
+        0
+    );
+    let status = parent.wait().unwrap();
+    println!("Deno and FFmpeg both terminated within deadline, Deno {status}");
 }

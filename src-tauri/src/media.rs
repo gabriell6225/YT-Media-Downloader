@@ -110,7 +110,15 @@ impl Request {
         #[cfg(test)]
         if folder.join("fixture.json").exists() {
             if folder.join("throttle").exists() {
-                cmd.args(["--limit-rate", "32K", "--progress-delta", "0"]);
+                cmd.args([
+                    "--limit-rate",
+                    "256K",
+                    "--buffer-size",
+                    "256K",
+                    "--no-resize-buffer",
+                    "--progress-delta",
+                    "0",
+                ]);
             }
             cmd.args(["--enable-file-urls", "--load-info-json"])
                 .arg(folder.join("fixture.json"));
