@@ -1,0 +1,105 @@
+name: Windows x64 candidate
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 55
+    env:
+      CARGO_TERM_COLOR: never
+      DENO_NO_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Windows x64 and MSVC
+        id: host
+        run: |
+          New-Item -ItemType Directory artifacts | Out-Null
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected x64' }
+          rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup override set 1.100.1-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc -vV | Tee-Object artifacts/host.log
+          node --version | Tee-Object artifacts/host.log -Append
+      - name: Reproducible frontend, types and Vite
+        id: frontend
+        run: |
+          npm ci --no-audit --no-fund 2>&1 | Tee-Object artifacts/frontend.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run typecheck 2>&1 | Tee-Object artifacts/frontend.log -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test --if-present 2>&1 | Tee-Object artifacts/frontend.log -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build 2>&1 | Tee-Object artifacts/frontend.log -Append
+      - name: Verify pinned tools, PE architecture and versions
+        id: tools
+        run: ./packaging/prepare-tools.ps1 | Tee-Object artifacts/tools.log
+      - name: Rust format
+        id: fmt
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
+      - name: Cargo check
+        id: check
+        run: cargo check --manifest-path src-tauri/Cargo.toml --locked --release --all-targets --features custom-protocol 2>&1 | Tee-Object artifacts/check.log
+      - name: Clippy
+        id: lint
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --release --all-targets --features custom-protocol -- -D warnings 2>&1 | Tee-Object artifacts/clippy.log
+      - name: Native backend, codecs, queue and Windows jobs
+        id: tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol -- --include-ignored --nocapture --test-threads=1 2>&1 | Tee-Object artifacts/tests.log
+      - name: Tauri release and NSIS
+        id: build
+        run: npm run tauri build -- --ci --bundles nsis -- --locked 2>&1 | Tee-Object artifacts/build.log
+      - name: Silent install, verify payload and launch WebView2
+        id: install
+        timeout-minutes: 6
+        run: ./packaging/test-installer.ps1 | Tee-Object artifacts/install.log
+      - name: Public CC BY video, no authentication
+        id: external
+        timeout-minutes: 4
+        run: ./packaging/external.ps1
+      - name: Candidate test report
+        if: always()
+        env:
+          OUTCOMES: ${{ toJSON(steps) }}
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $report = "artifacts/report.md"
+          "# v0.2.0 - Windows x64 - candidata a homologação manual" | Set-Content $report
+          "Commit $env:GITHUB_SHA - $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" | Add-Content $report
+          $results = $env:OUTCOMES | ConvertFrom-Json -AsHashtable
+          foreach ($id in 'host','frontend','tools','fmt','check','lint','tests','build','install','external') {
+            $status = switch ($results[$id].outcome) {
+              'success' {'APROVADO'}
+              'failure' {'REPROVADO'}
+              'cancelled' {'INCONCLUSIVO'}
+              default {'NÃO EXECUTADO'}
+            }
+            if ($id -eq 'external' -and (Test-Path artifacts/external.txt)) { $status = Get-Content artifacts/external.txt }
+            "- $id - $status" | Add-Content $report
+          }
+          foreach ($file in Get-ChildItem artifacts/*.log) {
+            $text = (Get-Content $file.FullName -Raw) -replace [regex]::Escape($env:GITHUB_WORKSPACE),'[project]' -replace [regex]::Escape($env:USERPROFILE),'[profile]' -replace [regex]::Escape($env:RUNNER_TEMP),'[temp]'
+            $text -replace '(?i)(https?://[^ /?]+/[^ ?\s]+)\?\S+','$1?[redacted]' | Set-Content $file.FullName
+            $text -split "`n" | Where-Object { $_ -match '^(test .* \.\.\.|test result:|Version |Installer |MP[34]:|WEBM:)' } | ForEach-Object { "- $_" | Add-Content $report }
+          }
+          Get-Content $report | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: Upload candidate or diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: YT-Media-Downloader-0.2.0-candidate-windows-x64
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
