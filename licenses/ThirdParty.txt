@@ -1,0 +1,29 @@
+YT-Media-Downloader 0.2.0
+The following independent applications are distributed without changes.
+
+yt-dlp 2026.12.06 Windows x64
+https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06
+Source and build instructions: https://github.com/yt-dlp/yt-dlp/tree/2026.12.06
+See yt-dlp.txt for core source. The standalone executable includes components
+under GPLv3 and other licenses. See GPL-3.txt and upstream licensing notes.
+
+FFmpeg and FFprobe n9.1-34-g0cad0744d7 Windows x64 shared LGPL from FFmpeg-Builds, 2026-12-11.
+This software uses FFmpeg code under LGPL version 3.
+FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/0cad0744d7
+Build scripts and patches: https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-12-11-12-45
+FFmpeg source releases: https://ffmpeg.org/releases/
+License: FFmpeg.txt and GPL-3.txt. Run tools\ffmpeg.exe -buildconf for flags.
+Tools may be replaced with compatible builds.
+
+Deno v2.9.9: https://github.com/denoland/deno/tree/v2.9.9 (MIT)
+Microsoft WebView2 Loader: https://developer.microsoft.com/microsoft-edge/webview2/
+Tauri: https://github.com/tauri-apps/tauri (MIT or Apache 2.0)
+Lucide: https://lucide.dev/ (ISC and MIT)
+Inter: https://rsms.me/inter/ (SIL OFL)
+
+The application and these utilities are separate programs. The utilities are
+invoked through command-line interfaces. Pinned distribution URLs and SHA-256
+digests are listed in packaging/prepare-tools.ps1 and packaging/tools.sha256.
+yt-dlp source: https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.12.06.tar.gz
+yt-dlp dependencies: https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/README.md#licensing
+WebView2 SDK: https://www.nuget.org/packages/Microsoft.Web.WebView2

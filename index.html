@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>YT-Media-Downloader</title>
+    <link rel="icon" href="/logo.svg" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header data-tauri-drag-region>
+      <img src="/logo.svg" alt="" width="28" height="28" />
+      <strong>YT-Media-Downloader</strong>
+      <button id="settings" title="Configurações">
+        <i data-icon="Settings"></i>
+      </button>
+      <div id="window-controls" hidden>
+        <span class="divider"></span>
+        <button id="min" title="Minimizar"><i data-icon="Minus"></i></button>
+        <button id="max" title="Maximizar ou restaurar">
+          <i data-icon="Square"></i>
+        </button>
+        <button id="close" title="Fechar"><i data-icon="X"></i></button>
+      </div>
+    </header>
+    <main>
+      <div class="container">
+        <h1>Downloads</h1>
+        <form id="add">
+          <div class="url field">
+            <i data-icon="Link2"></i>
+            <input
+              id="url"
+              aria-label="Link de vídeo ou playlist"
+              placeholder="Cole um link do YouTube"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" id="paste" title="Colar link">
+              <i data-icon="Clipboard"></i><span>Colar</span>
+            </button>
+          </div>
+          <button class="primary"><i data-icon="Plus"></i>Novo download</button>
+        </form>
+        <section id="toolbar" aria-label="Filtrar downloads">
+          <nav></nav>
+          <div id="tools">
+            <button id="search" title="Pesquisar downloads">
+              <i data-icon="Search"></i>
+            </button>
+            <span class="divider"></span>
+            <button id="pauseAll"></button>
+          </div>
+          <div id="find" class="field" hidden>
+            <i data-icon="Search"></i
+            ><input
+              id="query"
+              aria-label="Pesquisar"
+              placeholder="Pesquisar por título, canal ou formato"
+            />
+            <button id="clear" title="Fechar busca">
+              <i data-icon="X"></i>
+            </button>
+          </div>
+        </section>
+        <section id="list" aria-label="Lista de downloads"></section>
+      </div>
+    </main>
+    <footer>
+      <div id="status"></div>
+      <button id="folder"><i data-icon="FolderOpen"></i>Abrir pasta</button>
+    </footer>
+    <dialog>
+      <form id="options">
+        <div class="heading">
+          <h2></h2>
+          <button type="button" id="cancel" title="Fechar">
+            <i data-icon="X"></i>
+          </button>
+        </div>
+        <label id="source"
+          >Link do YouTube<input
+            id="link"
+            required
+            type="url"
+            placeholder="https://www.youtube.com/..."
+            autocomplete="off"
+        /></label>
+        <div class="pair">
+          <label
+            >Formato<select id="format">
+              <option>MP4</option>
+              <option>MP3</option>
+              <option>WEBM</option>
+            </select></label
+          >
+          <label>Qualidade<select id="quality"></select></label>
+        </div>
+        <p>
+          Os arquivos serão salvos em Downloads. Para vídeos, será usada a
+          melhor resolução disponível até o limite escolhido. Para baixar uma
+          playlist inteira, cole o link da playlist.
+        </p>
+        <button class="primary" id="submit"></button>
+      </form>
+    </dialog>
+    <div id="menu" hidden>
+      <button id="details"><i data-icon="Info"></i>Detalhes</button>
+      <button id="remove"><i data-icon="Trash2"></i>Remover da lista</button>
+    </div>
+    <dialog id="info">
+      <div class="heading">
+        <h2>Detalhes</h2>
+        <button title="Fechar"><i data-icon="X"></i></button>
+      </div>
+      <div id="description"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

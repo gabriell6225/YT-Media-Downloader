@@ -1,0 +1,275 @@
+use super::*;
+fn request() -> Request {
+    Request {
+        url: "https://youtu.be/abcdefghijk".into(),
+        format: "MP3".into(),
+        quality: "192 kbps".into(),
+    }
+}
+#[test]
+fn invalid_input() {
+    let mut r = request();
+    r.quality = "--exec".into();
+    assert!(r.validate().is_err());
+    let q = Queue::new(PathBuf::new(), PathBuf::new());
+    assert!(q.control(None, Action::Remove).is_err());
+    assert!(q.control(Some(123), Action::Resume).is_err());
+    assert!(serde_json::from_str::<Request>(
+        r#"{"url":"https://youtu.be/abcdefghijk","format":"MP4","quality":"720p","args":"--exec"}"#
+    )
+    .is_err());
+}
+#[test]
+fn missing_tools() {
+    let root = temp();
+    let q = Queue::new(root.clone(), root.clone());
+    assert!(q.add(request()).unwrap_err().contains("yt-dlp.exe"));
+    assert!(q.list().is_empty());
+    fs::remove_dir(root).unwrap();
+}
+fn tools() -> PathBuf {
+    PathBuf::from(std::env::var_os("YTM_TEST_TOOLS").unwrap_or_else(|| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tools")
+            .into_os_string()
+    }))
+}
+fn temp() -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "yt-media-test-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    root
+}
+fn fixture() -> Queue {
+    use serde_json::json;
+    let root = temp();
+    let tools = tools();
+    let mut formats = vec![];
+    for (ext, vcodec, acodec) in [("mp4", "mpeg4", "aac"), ("webm", "libvpx-vp9", "libopus")] {
+        let path = root.join(format!("source.{ext}"));
+        assert!(std::process::Command::new(tools.join("ffmpeg.exe"))
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=320x180:d=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=duration=2",
+                "-c:v",
+                vcodec,
+                "-c:a",
+                acodec
+            ])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        formats.push(json!({"url":url::Url::from_file_path(&path).unwrap().as_str(),"ext":ext,"format_id":ext,"vcodec":vcodec,"acodec":acodec,"height":180}));
+    }
+    let data = json!({"id":"abcdefghijk","title":"Teste","extractor":"generic","extractor_key":"Generic","webpage_url":"https://youtu.be/abcdefghijk","formats":formats});
+    fs::write(root.join("fixture.json"), data.to_string()).unwrap();
+    Queue::new(tools, root)
+}
+
+fn wait_until(mut condition: impl FnMut() -> bool) {
+    for _ in 0..600 {
+        if condition() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    panic!("timeout waiting for the backend")
+}
+
+fn check_format(format: &str, expected: &[&str]) {
+    let q = fixture();
+    let root = q.folder.clone();
+    let mut req = request();
+    if format != "MP3" {
+        req.format = format.into();
+        req.quality = "720p".into();
+    }
+    let id = q.add(req.clone()).unwrap();
+    assert!(q.add(req).is_err());
+    wait_until(|| q.list()[0].state != Status::Active);
+    let m = q.list().pop().unwrap();
+    assert_eq!(m.state, Status::Done, "{:?}", m.error);
+    assert_eq!(m.title, "Teste");
+    assert_eq!(m.completed, 1);
+    assert!(m.received > 0.);
+    let path = PathBuf::from(m.file.unwrap());
+    assert_eq!(
+        path.extension().unwrap().to_str().unwrap(),
+        format.to_lowercase()
+    );
+    let output = std::process::Command::new(q.tools.join("ffprobe.exe"))
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name",
+            "-of",
+            "json",
+        ])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let data: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let codecs: Vec<_> = data["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stream| stream["codec_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(codecs, expected);
+    println!(
+        "{format}: metadata={}, received={} MB, codecs={codecs:?}",
+        m.title, m.received
+    );
+    q.control(Some(id), Action::Remove).unwrap();
+    assert!(path.is_file() && q.list().is_empty());
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    let retry = q.add(m.request).unwrap();
+    wait_until(|| q.list()[0].state != Status::Active);
+    let second = q.list().pop().unwrap();
+    assert_eq!(second.state, Status::Done, "{:?}", second.error);
+    assert_eq!(before, fs::metadata(&path).unwrap().modified().unwrap());
+    q.control(Some(retry), Action::Remove).unwrap();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn mp3_conversion() {
+    check_format("MP3", &["mp3"])
+}
+#[test]
+#[ignore = "requires media tools"]
+fn mp4_streams() {
+    check_format("MP4", &["mpeg4", "aac"])
+}
+#[test]
+#[ignore = "requires media tools"]
+fn webm_streams() {
+    check_format("WEBM", &["vp9", "opus"])
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn extractor_error() {
+    let q = fixture();
+    fs::write(q.folder.join("fixture.json"), "invalid json").unwrap();
+    let id = q.add(request()).unwrap();
+    wait_until(|| q.list()[0].state != Status::Active);
+    let m = q.list().pop().unwrap();
+    assert_eq!(m.state, Status::Error);
+    assert!(m.error.is_some_and(|e| !e.is_empty()));
+    q.control(Some(id), Action::Remove).unwrap();
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn concurrency_cancel_pause_resume() {
+    let q = fixture();
+    fs::write(q.folder.join("throttle"), "").unwrap();
+    let mut ids = vec![];
+    for quality in ["128 kbps", "192 kbps", "320 kbps"] {
+        let mut req = request();
+        req.quality = quality.into();
+        ids.push(q.add(req).unwrap());
+    }
+    // Wait for actual byte counters, not just the scheduler's state.
+    wait_until(|| {
+        q.list()
+            .iter()
+            .filter(|m| m.received > 0. && m.percent < 100.)
+            .count()
+            == 2
+    });
+    {
+        let t = q.tasks.lock().unwrap();
+        assert_eq!(t.iter().filter(|x| x.running.is_some()).count(), 2);
+        assert!(t[2].running.is_none());
+        assert_eq!(t[2].media.received, 0.);
+    }
+    q.control(Some(ids[0]), Action::Pause).unwrap();
+    wait_until(|| q.tasks.lock().unwrap()[0].running.is_none());
+    assert_eq!(q.list()[2].state, Status::Paused);
+    let work = q.tasks.lock().unwrap()[0].work.clone();
+    assert!(fs::read_dir(work)
+        .unwrap()
+        .any(|f| f.unwrap().metadata().unwrap().len() > 0));
+    wait_until(|| q.list()[0].received > 0.);
+    for id in &ids[1..] {
+        q.control(Some(*id), Action::Remove).unwrap()
+    }
+    wait_until(|| q.tasks.lock().unwrap().len() == 1);
+    assert_eq!(q.list().len(), 1);
+    fs::remove_file(q.folder.join("throttle")).unwrap();
+    q.control(None, Action::Resume).unwrap();
+    wait_until(|| q.list()[0].state != Status::Active);
+    let m = q.list().pop().unwrap();
+    assert_eq!(m.state, Status::Done, "{:?}", m.error);
+    assert_eq!(m.completed, 1);
+    assert_eq!(
+        fs::read_dir(&q.folder)
+            .unwrap()
+            .filter(|f| f.as_ref().unwrap().path().is_dir())
+            .count(),
+        0
+    );
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires native Windows tools"]
+fn windows_job_kills_descendants() {
+    use std::{
+        io::Read,
+        os::windows::{
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
+            process::CommandExt,
+        },
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, CREATE_SUSPENDED, PROCESS_SYNCHRONIZE,
+    };
+    let mut parent=std::process::Command::new(tools().join("deno.exe"))
+        .current_dir(tools()).creation_flags(CREATE_SUSPENDED)
+        .args(["eval","--no-config",r#"const p = new Deno.Command("./ffmpeg.exe",{args:["-nostdin","-v","error","-re","-f","lavfi","-i","sine=duration=60","-f","null","-"], stdout:"null",stderr:"null"}).spawn(); console.log(p.pid); await p.status;"#])
+        .stdout(Stdio::piped()).spawn().unwrap();
+    let job = crate::job::attach_and_resume(&parent).unwrap();
+    let mut line = String::new();
+    BufReader::new(parent.stdout.take().unwrap().take(64))
+        .read_line(&mut line)
+        .unwrap();
+    let pid = line.trim().parse().unwrap();
+    // SAFETY: own the process handle for both waits, never use it after drop.
+    let descendant = unsafe {
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        assert!(!h.is_null());
+        OwnedHandle::from_raw_handle(h)
+    };
+    assert_eq!(
+        unsafe { WaitForSingleObject(descendant.as_raw_handle(), 200) },
+        258
+    );
+    drop(job);
+    assert_eq!(
+        unsafe { WaitForSingleObject(descendant.as_raw_handle(), 5000) },
+        0
+    );
+    assert!(!parent.wait().unwrap().success());
+}
