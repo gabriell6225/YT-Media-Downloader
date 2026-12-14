@@ -7,7 +7,7 @@ SetCompressor zlib
 !define BIN "..\src-tauri\target\x86_64-pc-windows-gnu\release"
 !endif
 Name "YT-Media-Downloader"
-OutFile "..\..\YT-Media-Downloader-0.3.0-x64-Setup.exe"
+OutFile "..\..\YT-Media-Downloader-0.4.0-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\YT-Media-Downloader"
 !define MUI_ICON "..\src-tauri\icons\icon.ico"
 !define MUI_UNICON "..\src-tauri\icons\icon.ico"
@@ -40,7 +40,7 @@ Section
   CreateShortcut "$SMPROGRAMS\YT-Media-Downloader.lnk" "$INSTDIR\YT-Media-Downloader.exe"
   CreateShortcut "$DESKTOP\YT-Media-Downloader.lnk" "$INSTDIR\YT-Media-Downloader.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-Media-Downloader" "DisplayName" "YT-Media-Downloader"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-Media-Downloader" "DisplayVersion" "0.3.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-Media-Downloader" "DisplayVersion" "0.4.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-Media-Downloader" "DisplayIcon" "$INSTDIR\YT-Media-Downloader.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\YT-Media-Downloader" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

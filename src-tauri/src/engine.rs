@@ -1,6 +1,8 @@
+mod settings;
 mod storage;
 use crate::media::{Media, Request, Status};
 use serde::Deserialize;
+pub use settings::Settings;
 use std::{
     fs,
     io::{BufRead, BufReader},
@@ -37,9 +39,9 @@ pub struct Queue {
     pub(crate) tools: PathBuf,
     #[cfg(test)]
     folder: PathBuf,
-    #[cfg(windows)]
-    pub(crate) picked: Arc<Mutex<Option<PathBuf>>>,
-    destination: Arc<Mutex<PathBuf>>,
+    pub(crate) picked: Arc<Mutex<Vec<PathBuf>>>,
+    settings: Arc<Mutex<Settings>>,
+    default_folder: PathBuf,
     store: Option<PathBuf>,
     pub(crate) preview: Arc<crate::preview::Probe>,
     tasks: Arc<Mutex<Vec<Task>>>,
@@ -52,9 +54,9 @@ impl Queue {
             tools,
             #[cfg(test)]
             folder: folder.clone(),
-            #[cfg(windows)]
             picked: Default::default(),
-            destination: Arc::new(Mutex::new(folder)),
+            settings: Arc::new(Mutex::new(Settings::defaults(folder.clone()))),
+            default_folder: folder,
             store: None,
             preview: Default::default(),
             tasks: Default::default(),
@@ -71,11 +73,23 @@ impl Queue {
             .collect()
     }
     pub fn add(&self, request: Request) -> Result<u64, String> {
-        let folder = self.destination.lock().unwrap().clone();
+        let folder = self.settings.lock().unwrap().destination(request.audio());
         self.add_in(request, folder)
     }
     pub fn add_in(&self, request: Request, folder: PathBuf) -> Result<u64, String> {
         let request = request.validate()?;
+        if let Some(selection) = &request.selection {
+            let meta = self
+                .preview
+                .metadata(&request.url)
+                .ok_or("Análise expirada. Atualize a prévia e confira as faixas.")?;
+            crate::tracks::Track::check(
+                &meta.tracks,
+                selection,
+                &request.format,
+                request.height(),
+            )?;
+        }
         for exe in ["yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe"] {
             if !self.tools.join(exe).is_file() {
                 return Err(format!("{exe} ausente. Reinstale o aplicativo."));
@@ -96,6 +110,7 @@ impl Queue {
                 && t.media.request.url == request.url
                 && t.media.request.format == request.format
                 && t.media.request.quality == request.quality
+                && t.media.request.selection == request.selection
                 && t.media.state != Status::Done
         }) {
             return Err(

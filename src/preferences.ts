@@ -1,0 +1,190 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+
+export const audio = ["MP3", "Opus", "AAC", "OGG Vorbis", "Original"];
+export const rates = ["320 kbps", "256 kbps", "192 kbps", "128 kbps"];
+export function choices(
+  el: HTMLSelectElement,
+  values: string[],
+  preferred: string,
+) {
+  el.replaceChildren(
+    ...values.map(
+      (x) =>
+        new Option(
+          x === "WEBM"
+            ? "WebM"
+            : x === "Original"
+              ? "Original (sem conversão)"
+              : x,
+          x,
+        ),
+    ),
+  );
+  if (values.includes(preferred)) el.value = preferred;
+}
+interface Settings {
+  version: number;
+  advanced: boolean;
+  sound: boolean;
+  video: string;
+  audio: string;
+  quality: string;
+  bitrate: string;
+  limit: number;
+  folder: string;
+  audioFolder: string | null;
+}
+let factory: Settings = {
+  version: 1,
+  advanced: false,
+  sound: false,
+  video: "MP4",
+  audio: "MP3",
+  quality: "1080p",
+  bitrate: "192 kbps",
+  limit: 0,
+  folder: "Downloads",
+  audioFolder: null,
+};
+export let preferences = { ...factory };
+const id = <T extends HTMLElement = HTMLButtonElement>(key: string) =>
+  document.getElementById(key)! as T;
+const prefs = id<HTMLDialogElement>("prefs"),
+  discard = id<HTMLDialogElement>("discard");
+const panels = [...prefs.querySelectorAll("section")],
+  menus = [...prefs.querySelectorAll<HTMLButtonElement>("aside button")];
+const simple = id("prefSimple"),
+  advanced = id("prefAdvanced"),
+  kind = id<HTMLSelectElement>("prefType"),
+  video = id<HTMLSelectElement>("prefVideo"),
+  quality = id<HTMLSelectElement>("prefQuality"),
+  sound = id<HTMLSelectElement>("prefAudio"),
+  rate = id<HTMLSelectElement>("prefRate"),
+  limit = id<HTMLInputElement>("prefLimit"),
+  separate = id<HTMLInputElement>("separate"),
+  folder = id("prefFolder"),
+  music = id("audioFolder"),
+  error = id("prefError");
+function page(index: number) {
+  panels.forEach((el, i) => {
+    el.hidden = i !== index;
+    menus[i].setAttribute("aria-pressed", String(i === index));
+  });
+  prefs.querySelector(".pages")!.scrollTop = 0;
+}
+menus.forEach((el, i) => (el.onclick = () => page(i)));
+function mode(on: boolean) {
+  advanced.setAttribute("aria-pressed", String(on));
+  simple.setAttribute("aria-pressed", String(!on));
+}
+advanced.onclick = () => mode(true);
+simple.onclick = () => mode(false);
+function setPath(el: HTMLButtonElement, path: string) {
+  el.querySelector("span")!.textContent = el.title = path;
+}
+for (const el of [folder, music])
+  el.onclick = async () => {
+    try {
+      const path = await invoke<string | null>("choose_folder");
+      if (path) setPath(el, path);
+    } catch {
+      showError("Não foi possível escolher a pasta.");
+    }
+  };
+function showError(message = "") {
+  error.textContent = message;
+  error.hidden = !message;
+}
+separate.onchange = () => {
+  music.hidden = !separate.checked;
+};
+sound.onchange = () => {
+  rate.disabled = sound.value === "Original";
+};
+function populate(p: Settings) {
+  mode(p.advanced);
+  kind.selectedIndex = Number(p.sound);
+  video.value = p.video;
+  quality.value = p.quality;
+  choices(sound, audio, p.audio);
+  choices(rate, rates, p.bitrate);
+  rate.disabled = p.audio === "Original";
+  limit.value = p.limit ? String(p.limit) : "";
+  separate.checked = !!p.audioFolder;
+  music.hidden = !separate.checked;
+  setPath(folder, p.folder);
+  setPath(music, p.audioFolder || p.folder);
+  showError();
+}
+function draft(): Settings {
+  return {
+    version: 1,
+    advanced: advanced.getAttribute("aria-pressed") === "true",
+    sound: kind.selectedIndex === 1,
+    video: video.value,
+    audio: sound.value,
+    quality: quality.value,
+    bitrate: rate.value,
+    limit: Number(limit.value),
+    folder: folder.title,
+    audioFolder: separate.checked ? music.title : null,
+  };
+}
+let initial = "";
+function cancel() {
+  if (JSON.stringify(draft()) !== initial || !limit.validity.valid)
+    discard.showModal();
+  else prefs.close();
+}
+prefs.oncancel = (e) => {
+  e.preventDefault();
+  cancel();
+};
+prefs.onclose = () => {
+  if (isTauri()) void invoke("clear_picked");
+};
+id("dismiss").onclick = id("abort").onclick = cancel;
+id("stay").onclick = () => discard.close();
+id("leave").onclick = () => {
+  discard.close();
+  prefs.close();
+};
+id("defaults").onclick = () => populate(factory);
+
+export function initPreferences(notify: (message: string) => void) {
+  const ready = (async () => {
+    if (!isTauri()) return;
+    let legacy = null;
+    try {
+      legacy = JSON.parse(localStorage.getItem("preferences") || "null");
+    } catch {}
+    [preferences, factory] = await invoke<[Settings, Settings]>(
+      "load_settings",
+      { legacy },
+    );
+  })().catch((e) => notify("Falha ao carregar as preferências. " + String(e)));
+  id("settings").onclick = async () => {
+    await ready;
+    populate(preferences);
+    initial = JSON.stringify(draft());
+    page(0);
+    prefs.showModal();
+  };
+  id("save").onclick = async () => {
+    if (!limit.validity.valid) {
+      page(1);
+      limit.reportValidity();
+      return;
+    }
+    const settings = draft();
+    try {
+      if (isTauri()) await invoke("save_settings", { settings });
+      preferences = settings;
+      prefs.close();
+      notify("Preferências salvas");
+    } catch (e) {
+      showError(String(e));
+    }
+  };
+  return ready;
+}

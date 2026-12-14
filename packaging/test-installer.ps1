@@ -38,7 +38,7 @@ try {
         if (!$app.WaitForExit(10000)) { $app.Kill($true); throw 'App did not close' }
     }
 }
-$name = 'YT-Media-Downloader-0.3.0-candidate-windows-x64-setup.exe'
+$name = 'YT-Media-Downloader-0.4.0-candidate-windows-x64-setup.exe'
 Copy-Item $setup[0].FullName "artifacts/$name"
 $hash = (Get-FileHash "artifacts/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii

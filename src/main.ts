@@ -1,5 +1,14 @@
 import "@fontsource-variable/inter";
 import "./style.css";
+import "./dialogs.css";
+import {
+  preferences,
+  audio,
+  choices,
+  rates,
+  initPreferences,
+} from "./preferences";
+import { setupTracks, height, type Track } from "./advanced";
 import {
   createElement,
   Settings,
@@ -36,6 +45,8 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 const input = (id: string) => $<HTMLInputElement>(id);
 const icons = {
+  Music2,
+  Download,
   Settings,
   Minus,
   Square,
@@ -87,9 +98,7 @@ async function openDownloads(id: number | null = null) {
 }
 $("#folder").onclick = () => openDownloads();
 
-const preferences = JSON.parse(
-  localStorage.getItem("preferences") || '{"format":"MP4","quality":"1080p"}',
-);
+const ready = initPreferences(notify);
 let queue: Media[] = [];
 let filter: Filter = "all";
 let selected: Media;
@@ -302,6 +311,14 @@ $("#details").onclick = () => {
     m.url || m.channel,
     m.format + " • " + m.quality + " • " + size(m.mb),
     states[m.state] + " (" + Math.floor(m.percent) + "%)",
+    m.selection
+      ? [
+          m.selection.video && "Vídeo #" + m.selection.video,
+          m.selection.audio && "Áudio #" + m.selection.audio,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null,
     m.error,
     m.limit ? m.limit + " KiB/s" : "Sem limite de velocidade",
     m.file || m.destination,
@@ -319,13 +336,48 @@ const format = $<HTMLSelectElement>("#format"),
   quality = $<HTMLSelectElement>("#quality");
 const submit = $<HTMLButtonElement>("#submit"),
   limit = input("#limit");
-const audio = ["MP3", "Opus", "AAC", "OGG Vorbis"];
+let advanced = false,
+  exact: ReturnType<typeof setupTracks>;
+function destination(sound: boolean) {
+  if (!picked)
+    setFolder((sound && preferences.audioFolder) || preferences.folder);
+}
+function renderMode() {
+  const show = advanced && !!preview && !preview.playlist;
+  $("#streams").hidden = !show;
+  exact = show
+    ? setupTracks(preview!.tracks, isMusic(), destination)
+    : undefined;
+  $("#streams").hidden = !exact;
+  options.classList.toggle("wide", !!exact);
+  $("#basic").hidden = !!exact;
+  $("#advanced").setAttribute("aria-pressed", String(advanced));
+  $("#simple").setAttribute("aria-pressed", String(!advanced));
+  if (!exact) {
+    qualities();
+    if (advanced && preview) {
+      $("#hint").hidden = false;
+      $("#hint").textContent = preview.playlist
+        ? "Playlists usam o modo simples. A resolução máxima vale para cada vídeo."
+        : "Faixas individuais indisponíveis. Use o modo simples ou atualize a prévia.";
+    }
+  } else $("#hint").hidden = true;
+}
+$("#simple").onclick = () => {
+  advanced = false;
+  renderMode();
+};
+$("#advanced").onclick = () => {
+  advanced = true;
+  renderMode();
+};
 interface Preview {
   title: string;
   channel: string;
   duration: string;
   thumbnail: string | null;
   playlist: boolean;
+  tracks: Track[];
   mp4: number[];
   webm: number[];
 }
@@ -350,49 +402,81 @@ function problem(message = "") {
 function qualities() {
   const music = isMusic();
   const sound = audio.includes(format.value);
-  const heights = format.value === "MP4" ? preview?.mp4 : preview?.webm;
-  const values = sound
-    ? ["320 kbps", "256 kbps", "192 kbps", "128 kbps"]
-    : preview && !preview.playlist
-      ? heights!.map((h) => (h === 2160 ? "4K" : h + "p"))
-      : ["4K", "1440p", "1080p", "720p", "480p", "360p"];
+  destination(sound);
+  const heights =
+    format.value === "MKV"
+      ? [
+          ...new Set(
+            preview?.tracks
+              .filter(
+                (t) =>
+                  t.video &&
+                  t.height &&
+                  (t.audio || preview?.tracks.some((a) => !a.video && a.audio)),
+              )
+              .map((t) => t.height!),
+          ),
+        ].sort((a, b) => b - a)
+      : format.value === "MP4"
+        ? preview?.mp4
+        : preview?.webm;
+  const original = format.value === "Original";
+  const values = original
+    ? ["Original"]
+    : sound
+      ? rates
+      : preview && !preview.playlist
+        ? heights!.map((h) => (h === 2160 ? "4K" : h + "p"))
+        : ["4K", "1440p", "1080p", "720p", "480p", "360p"];
   quality.replaceChildren(...values.map((v) => new Option(v, v)));
-  if (values.includes(preferences.quality)) quality.value = preferences.quality;
-  else if (sound) quality.value = "192 kbps";
+  if (sound && !original) quality.value = preferences.bitrate;
+  if (!sound)
+    quality.value =
+      values.find((v) => height(v) <= height(preferences.quality)) ||
+      values[values.length - 1];
+  $("#qualityLabel").hidden = original;
+  $("#basic").classList.toggle("single", original);
   $("#qualityLabel span").textContent = sound
     ? "Taxa de bits"
     : preview && !preview.playlist
       ? "Resolução"
       : "Resolução máxima";
-  $("#hint").textContent = link.disabled
-    ? "A pasta e o limite valerão para novos downloads. Deixe o limite em branco para usar toda a banda disponível."
-    : (music ? "YouTube Music • Somente áudio. " : "") +
-      (preview?.playlist ? "A playlist inteira será baixada. " : "") +
-      (sound
-        ? format.value === "AAC"
-          ? "Áudio AAC em arquivo .m4a."
-          : format.value === "OGG Vorbis"
-            ? "Áudio Vorbis em arquivo .ogg."
-            : "A qualidade final depende do áudio original."
+  $("#hint").textContent =
+    (music ? "YouTube Music • Somente áudio. " : "") +
+    (preview?.playlist ? "A playlist inteira será baixada. " : "") +
+    (original
+      ? "Mantém a faixa de áudio sem conversão."
+      : sound
+        ? "A taxa de saída depende da qualidade da fonte."
         : "");
   $("#hint").hidden = !$("#hint").textContent;
 }
 function formats() {
   const values = [...audio];
   if (!isMusic()) {
+    if (
+      !preview ||
+      preview.playlist ||
+      preview.tracks.some(
+        (t) =>
+          t.video &&
+          (t.audio || preview?.tracks.some((a) => !a.video && a.audio)),
+      )
+    )
+      values.unshift("MKV");
     if (!preview || preview.playlist || preview.webm.length)
       values.unshift("WEBM");
     if (!preview || preview.playlist || preview.mp4.length)
       values.unshift("MP4");
   }
-  const chosen = format.value || preferences.format;
-  format.replaceChildren(
-    ...values.map((v) => new Option(v === "WEBM" ? "WebM" : v, v)),
+  const preferred =
+    preferences.sound || isMusic() ? preferences.audio : preferences.video;
+  choices(
+    format,
+    values,
+    format.value && values.includes(format.value) ? format.value : preferred,
   );
-  if (values.includes(chosen)) format.value = chosen;
-  else if (values.includes(preferences.format))
-    format.value = preferences.format;
-  qualities();
+  renderMode();
 }
 format.onchange = qualities;
 const photo = $<HTMLImageElement>("#photo");
@@ -407,18 +491,17 @@ function analyze() {
   $("#duration").textContent = "";
   $("#retry").hidden = true;
   const value = link.value.trim();
-  const settings = link.disabled;
-  $("#preview").hidden = settings;
+
   $("#mediaTitle").textContent = value
     ? "Consultando o YouTube…"
     : "Prévia da mídia";
   $("#author").textContent = value
     ? "Buscando miniatura e formatos disponíveis"
     : "Cole um link para ver as opções disponíveis.";
-  $("#cover").classList.toggle("loading", !!value && !settings);
+  $("#cover").classList.toggle("loading", !!value);
   submit.disabled = false;
   formats();
-  if (settings || !value) return;
+  if (!value) return;
   submit.disabled = true;
   debounce = window.setTimeout(async () => {
     try {
@@ -427,6 +510,7 @@ function analyze() {
       const data = await invoke<Preview>("analyze_link", { url: value });
       if (generation !== analysis) return;
       preview = data;
+      $("#retry").hidden = false;
       $("#mediaTitle").textContent = data.title || "YouTube";
       $("#author").textContent = [
         data.playlist ? "Playlist" : "",
@@ -472,29 +556,24 @@ $("#choose").onclick = async () => {
     problem("Não foi possível abrir o seletor de pastas.");
   }
 };
-function showOptions(settings: boolean) {
-  $("h2").textContent = settings ? "Configurações" : "Novo download";
-  submit.textContent = settings ? "Salvar preferências" : "Iniciar download";
-  link.disabled = $("#source").hidden = settings;
-  link.value = settings ? "" : url.value.trim();
+async function showOptions() {
+  await ready;
+  advanced = preferences.advanced;
+  link.value = url.value.trim();
   format.replaceChildren();
   limit.value = preferences.limit ? String(preferences.limit) : "";
   picked = false;
-  setFolder("Downloads");
-  if (isTauri())
-    invoke<string>("get_folder")
-      .then((dir) => {
-        if (!picked) setFolder(dir);
-      })
-      .catch((e) => problem(String(e)));
   options.showModal();
   analyze();
-  if (!settings) link.focus();
+  link.focus();
 }
 options.onclose = () => {
   analysis++;
   clearTimeout(debounce);
-  if (isTauri()) void invoke("cancel_analysis");
+  if (isTauri()) {
+    void invoke("cancel_analysis");
+    void invoke("clear_picked");
+  }
 };
 $("#paste").onclick = async () => {
   url.focus();
@@ -506,40 +585,35 @@ $("#paste").onclick = async () => {
     notify("Use Ctrl+V ou ⌘V para colar o link.");
   }
 };
-$("#settings").onclick = () => showOptions(true);
+
 $("#add").onsubmit = (e) => {
   e.preventDefault();
-  showOptions(false);
+  void showOptions();
 };
 $("#cancel").onclick = () => options.close();
-link.oninput = analyze;
+link.oninput = () => {
+  format.replaceChildren();
+  analyze();
+};
 $("#options").onsubmit = async (e) => {
   e.preventDefault();
   if (submit.disabled) return;
   const request = {
-    format: format.value,
-    quality: quality.value,
+    ...(exact ? exact() : { format: format.value, quality: quality.value }),
     limit: Number(limit.value || 0),
   };
   submit.disabled = true;
   try {
-    if (link.disabled) {
-      if (picked) await invoke("save_folder");
-      Object.assign(preferences, request);
-      localStorage.setItem("preferences", JSON.stringify(preferences));
-      notify("Preferências salvas");
-    } else {
-      if (!isTauri()) throw new Error("Use o aplicativo para Windows.");
-      await invoke("start_download", {
-        request: { ...request, url: link.value.trim() },
-        usePicked: picked,
-      });
-      url.value = "";
-      filter = "all";
-      search(false);
-      $("main").scrollTop = 0;
-      await sync();
-    }
+    if (!isTauri()) throw new Error("Use o aplicativo para Windows.");
+    await invoke("start_download", {
+      request: { ...request, url: link.value.trim() },
+      usePicked: picked,
+    });
+    url.value = "";
+    filter = "all";
+    search(false);
+    $("main").scrollTop = 0;
+    await sync();
     options.close();
   } catch (error) {
     problem(String(error));

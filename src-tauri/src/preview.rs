@@ -14,6 +14,7 @@ pub struct Preview {
     pub mp4: Vec<u64>,
     pub webm: Vec<u64>,
     pub playlist: bool,
+    pub tracks: Vec<crate::tracks::Track>,
 }
 
 impl Preview {
@@ -62,6 +63,12 @@ impl Preview {
             thumbnail,
             mp4: heights("mp4", "m4a"),
             webm: heights("webm", "webm"),
+            tracks: v["formats"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| crate::tracks::Track::parse(f, v["duration"].as_f64()))
+                .collect(),
             playlist,
         })
     }

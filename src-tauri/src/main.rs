@@ -4,11 +4,12 @@ mod engine;
 mod job;
 mod media;
 mod preview;
+mod tracks;
 
 #[cfg(windows)]
 mod ipc {
     use super::{
-        engine::{Action, Queue},
+        engine::{Action, Queue, Settings},
         media::{Media, Request},
     };
     use tauri::{Manager, State};
@@ -28,8 +29,19 @@ mod ipc {
         queue.preview.cancel()
     }
     #[tauri::command]
-    fn get_folder(queue: State<'_, Queue>) -> Result<std::path::PathBuf, String> {
-        queue.destination(None)
+    fn load_settings(
+        legacy: serde_json::Value,
+        queue: State<'_, Queue>,
+    ) -> Result<(Settings, Settings), String> {
+        queue.load_settings(legacy)
+    }
+    #[tauri::command]
+    fn save_settings(settings: Settings, queue: State<'_, Queue>) -> Result<(), String> {
+        queue.save_settings(settings)
+    }
+    #[tauri::command]
+    fn clear_picked(queue: State<'_, Queue>) {
+        queue.picked.lock().unwrap().clear();
     }
     #[tauri::command]
     async fn choose_folder(queue: State<'_, Queue>) -> Result<Option<std::path::PathBuf>, String> {
@@ -40,19 +52,9 @@ mod ipc {
         .await
         .map_err(|e| e.to_string())?;
         if let Some(ref dir) = path {
-            *queue.picked.lock().unwrap() = Some(dir.clone());
+            queue.picked.lock().unwrap().push(dir.clone());
         }
         Ok(path)
-    }
-    #[tauri::command]
-    fn save_folder(queue: State<'_, Queue>) -> Result<(), String> {
-        let path = queue
-            .picked
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or("Escolha uma pasta.")?;
-        queue.set_destination(path)
     }
     #[tauri::command]
     fn open_folder(
@@ -87,7 +89,8 @@ mod ipc {
                 .picked
                 .lock()
                 .unwrap()
-                .clone()
+                .last()
+                .cloned()
                 .ok_or("Escolha uma pasta.")?;
             return queue.add_in(request, path);
         }
@@ -129,9 +132,10 @@ mod ipc {
                 control_download,
                 analyze_link,
                 cancel_analysis,
-                get_folder,
+                load_settings,
+                clear_picked,
                 choose_folder,
-                save_folder,
+                save_settings,
                 open_folder,
                 recycle_download
             ])

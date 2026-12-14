@@ -11,6 +11,8 @@ pub struct Request {
     pub quality: String,
     #[serde(default)]
     pub limit: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<crate::tracks::Selection>,
 }
 
 fn valid_id(s: &str) -> bool {
@@ -73,6 +75,20 @@ impl Request {
         if self.url.starts_with("https://music.youtube.com/") && !self.audio() {
             return Err("O YouTube Music permite apenas áudio.".into());
         }
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|s| self.url.contains("/playlist?") || !s.valid(self.audio()))
+        {
+            return Err("Seleção de faixas inválida.".into());
+        }
+        if self.format == "Original" {
+            return if self.quality == "Original" {
+                Ok(self)
+            } else {
+                Err("Use a qualidade original.".into())
+            };
+        }
         if self.audio()
             && matches!(
                 self.quality.as_str(),
@@ -81,15 +97,18 @@ impl Request {
         {
             return Ok(self);
         }
-        if matches!(self.format.as_str(), "MP4" | "WEBM") && self.height().is_some() {
+        if matches!(self.format.as_str(), "MP4" | "WEBM" | "MKV") && self.height().is_some() {
             return Ok(self);
         }
         Err("Formato ou qualidade inválidos.".into())
     }
     pub fn audio(&self) -> bool {
-        matches!(self.format.as_str(), "MP3" | "AAC" | "Opus" | "OGG Vorbis")
+        matches!(
+            self.format.as_str(),
+            "Original" | "MP3" | "AAC" | "Opus" | "OGG Vorbis"
+        )
     }
-    fn height(&self) -> Option<u32> {
+    pub fn height(&self) -> Option<u32> {
         if self.quality == "4K" {
             return Some(2160);
         }
@@ -101,6 +120,11 @@ impl Request {
     }
     pub fn command(&self, tools: &Path, folder: &Path, work: &Path, cached: bool) -> Command {
         let mut cmd = Command::new(tools.join("yt-dlp.exe"));
+        let exact = self.selection.as_ref().map(|s| s.selector());
+        let label = match &exact {
+            Some(ids) => format!("{} {} {}", self.quality, self.format, ids),
+            None => self.quality.clone(),
+        };
         cmd.current_dir(tools)
             .env("DENO_NO_UPDATE_CHECK","1")
             .args(["--ignore-config","--no-plugin-dirs","--no-simulate","--newline","--no-color","--encoding","utf-8",
@@ -108,7 +132,7 @@ impl Request {
             .arg(format!("deno:{}",tools.join("deno.exe").display()))
             .arg("--ffmpeg-location").arg(tools)
             .arg("-P").arg(folder).arg("-P").arg(format!("temp:{}",work.display()))
-            .arg("-o").arg(format!("%(title).100s [%(id)s] [{}].%(ext)s",self.quality))
+            .arg("-o").arg(format!("%(title).100s [%(id)s] [{label}].%(ext)s"))
             .args(["--print","before_dl:M%(.{title,channel,uploader,id,duration_string,playlist_index,playlist_count})j",
                    "--print","post_process:P%(id)j","--print","after_move:F%(filepath)j",
                    "--progress","--progress-delta","0.4","--progress-template",
@@ -116,7 +140,9 @@ impl Request {
         if self.limit > 0 {
             cmd.arg("--limit-rate").arg(format!("{}K", self.limit));
         }
-        if self.audio() {
+        if self.format == "Original" {
+            cmd.args(["-f", exact.as_deref().unwrap_or("ba")]);
+        } else if self.audio() {
             let codec = match self.format.as_str() {
                 "Opus" => "opus",
                 "AAC" => "m4a",
@@ -125,7 +151,7 @@ impl Request {
             };
             cmd.args([
                 "-f",
-                "ba/b",
+                exact.as_deref().unwrap_or("ba/b"),
                 "-x",
                 "--audio-format",
                 codec,
@@ -134,13 +160,27 @@ impl Request {
             .arg(self.quality.replace(" kbps", "K"));
         } else {
             let height = self.height().expect("validated height");
-            let (ext, audio) = if self.format == "MP4" {
-                ("mp4", "m4a")
+            if exact.is_some() || self.format == "MKV" {
+                let selector =
+                    exact.unwrap_or_else(|| format!("bv[height<={height}]+ba/b[height<={height}]"));
+                let ext = self.format.to_lowercase();
+                cmd.args([
+                    "-f",
+                    &selector,
+                    "--merge-output-format",
+                    &ext,
+                    "--remux-video",
+                    &ext,
+                ]);
             } else {
-                ("webm", "webm")
-            };
-            cmd.arg("-f").arg(format!("bv[ext={ext}][height<={height}]+ba[ext={audio}]/b[ext={ext}][height<={height}]"))
+                let (ext, audio) = if self.format == "MP4" {
+                    ("mp4", "m4a")
+                } else {
+                    ("webm", "webm")
+                };
+                cmd.arg("-f").arg(format!("bv[ext={ext}][height<={height}]+ba[ext={audio}]/b[ext={ext}][height<={height}]"))
                .args(["--merge-output-format",ext]);
+            }
         }
         // Integration fixtures are available only in the Rust test binary.
         #[cfg(test)]
@@ -343,6 +383,7 @@ mod tests {
                 format: "MP3".into(),
                 quality: "128 kbps".into(),
                 limit: 0,
+                selection: None,
             },
         );
         m.update(r#"M{"title":"Teste","id":"1234567890A"}"#);

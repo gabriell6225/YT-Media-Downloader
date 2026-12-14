@@ -73,7 +73,11 @@
     <dialog>
       <form id="options">
         <div class="heading">
-          <h2></h2>
+          <h2>Novo download</h2>
+          <div class="segments" id="mode">
+            <button type="button" id="simple">Simples</button
+            ><button type="button" id="advanced">Avançado</button>
+          </div>
           <button type="button" id="cancel" title="Fechar">
             <i data-icon="X"></i>
           </button>
@@ -97,41 +101,77 @@
           <div class="preview-copy">
             <strong id="mediaTitle"></strong><span id="author"></span>
           </div>
-          <button id="retry" type="button" hidden title="Tentar novamente">
+          <button id="retry" type="button" hidden title="Atualizar análise">
             <i data-icon="RefreshCw"></i>
           </button>
         </div>
-        <div class="pair">
+        <div id="streams" hidden>
+          <div class="segments" id="trackTabs">
+            <button type="button">Vídeo + áudio</button
+            ><button type="button">Só vídeo</button
+            ><button type="button">Só áudio</button>
+          </div>
+          <div id="trackList" tabindex="0">
+            <table>
+              <thead>
+                <tr>
+                  <th>Resolução</th>
+                  <th>FPS</th>
+                  <th>Codec</th>
+                  <th>Faixa dinâmica</th>
+                  <th>Taxa</th>
+                  <th>Tamanho</th>
+                  <th>ID</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="trackChoices">
+            <label id="trackSound"
+              >Faixa de áudio<select id="soundTrack"></select
+            ></label>
+            <label
+              ><span id="outLabel">Contêiner</span
+              ><select id="output"></select
+            ></label>
+            <label id="convert">Taxa de saída<select id="rate"></select></label>
+          </div>
+          <p id="summary" aria-live="polite"></p>
+        </div>
+        <div class="pair" id="basic">
           <label>Formato<select id="format"></select></label>
           <label id="qualityLabel"
             ><span>Qualidade</span
             ><select id="quality"></select
           ></label>
         </div>
-        <div id="location">
-          <span>Salvar em</span>
-          <button id="choose" type="button">
-            <i data-icon="FolderOpen"></i><span id="directory">Downloads</span
-            ><span>Alterar</span>
-          </button>
-        </div>
-        <label id="band"
-          >Limite de velocidade por download
-          <div>
-            <input
-              id="limit"
-              type="number"
-              placeholder="Sem limite"
-              min="1"
-              max="1048576"
-              step="1"
-              inputmode="numeric"
-            /><span>KiB/s</span>
+        <div class="paths">
+          <div id="location">
+            <span>Salvar em</span>
+            <button id="choose" type="button">
+              <i data-icon="FolderOpen"></i><span id="directory">Downloads</span
+              ><span>Alterar</span>
+            </button>
           </div>
-        </label>
+          <label id="band"
+            >Limite de velocidade por download
+            <div>
+              <input
+                id="limit"
+                type="number"
+                placeholder="Sem limite"
+                min="1"
+                max="1048576"
+                step="1"
+                inputmode="numeric"
+              /><span>KiB/s</span>
+            </div>
+          </label>
+        </div>
         <p id="hint"></p>
         <div id="problem" role="alert" hidden></div>
-        <button class="primary" id="submit"></button>
+        <button class="primary" id="submit">Iniciar download</button>
       </form>
     </dialog>
     <div id="menu" hidden>
@@ -145,6 +185,179 @@
         <button title="Fechar"><i data-icon="X"></i></button>
       </div>
       <div id="description"></div>
+    </dialog>
+
+    <dialog id="prefs" aria-labelledby="settingsTitle">
+      <div class="heading">
+        <h2 id="settingsTitle">Configurações</h2>
+        <button id="dismiss" title="Fechar"><i data-icon="X"></i></button>
+      </div>
+      <div class="prefBody">
+        <aside aria-label="Categorias">
+          <button><i data-icon="Settings"></i>Geral</button>
+          <button><i data-icon="FolderOpen"></i>Downloads</button>
+          <button><i data-icon="Video"></i>Vídeo</button>
+          <button><i data-icon="Music2"></i>Áudio</button>
+          <button><i data-icon="Info"></i>Sobre</button>
+        </aside>
+        <div class="pages">
+          <section>
+            <h2>Geral</h2>
+            <p>Escolha como começar cada download.</p>
+            <div class="card">
+              <h4>Modo de seleção</h4>
+              <button class="choice" id="prefSimple">
+                <i data-icon="Download"></i
+                ><span
+                  >Simples<small
+                    >Escolha o formato e a qualidade. O aplicativo combina as
+                    faixas para você.</small
+                  ></span
+                >
+              </button>
+              <button class="choice" id="prefAdvanced">
+                <i data-icon="Settings"></i
+                ><span
+                  >Avançado<small
+                    >Compare codecs, FPS, HDR e tamanhos. Escolha as faixas de
+                    vídeo e áudio.</small
+                  ></span
+                >
+              </button>
+            </div>
+            <div class="card">
+              <h4>Novo download</h4>
+              <label
+                >Tipo preferido<select id="prefType">
+                  <option>Vídeo + áudio</option>
+                  <option>Só áudio</option>
+                </select></label
+              >
+              <p>
+                Você pode trocar de modo a cada download. Links do YouTube Music
+                sempre abrem em áudio.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Downloads</h2>
+            <p>
+              As alterações valem para novas tarefas. A fila atual mantém seus
+              destinos.
+            </p>
+            <div class="card">
+              <h4>Pastas</h4>
+              <div class="pathTitle">Pasta principal</div>
+              <button class="path" id="prefFolder">
+                <i data-icon="FolderOpen"></i><span></span>Alterar
+              </button>
+              <label class="check"
+                ><input type="checkbox" id="separate" />Usar outra pasta para
+                arquivos de áudio</label
+              >
+              <button class="path" id="audioFolder">
+                <i data-icon="FolderOpen"></i><span></span>Alterar
+              </button>
+            </div>
+            <div class="card">
+              <h4>Velocidade</h4>
+              <label
+                >Limite por download (KiB/s)<input
+                  type="number"
+                  min="1"
+                  step="1"
+                  max="1048576"
+                  placeholder="Sem limite"
+                  id="prefLimit"
+              /></label>
+              <p>
+                1024 KiB/s equivalem a 1 MiB/s. Deixe em branco para usar a
+                banda disponível.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Vídeo</h2>
+            <p>Preferências para vídeos do YouTube.</p>
+            <div class="card">
+              <h4>Formato de saída</h4>
+              <div class="pair">
+                <label
+                  >Contêiner preferido<select id="prefVideo">
+                    <option>MP4</option>
+                    <option value="WEBM">WebM</option>
+                    <option>MKV</option>
+                  </select></label
+                >
+                <label
+                  >Resolução máxima<select id="prefQuality">
+                    <option>4K</option>
+                    <option>1440p</option>
+                    <option>1080p</option>
+                    <option>720p</option>
+                    <option>480p</option>
+                    <option>360p</option>
+                  </select></label
+                >
+              </div>
+              <p>
+                O modo avançado mostra todas as resoluções encontradas. A
+                preferência orienta a seleção inicial.
+              </p>
+            </div>
+            <div class="card">
+              <h4>Compatibilidade</h4>
+              <p>
+                MP4 com H.264 e AAC costuma funcionar em mais aparelhos. Para
+                combinar vídeo VP9 com áudio AAC sem recodificar, escolha MKV.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Áudio</h2>
+            <p>Para músicas e downloads de áudio do YouTube.</p>
+            <div class="card">
+              <h4>Formato de saída</h4>
+              <div class="pair">
+                <label>Formato preferido<select id="prefAudio"></select></label>
+                <label>Taxa de saída<select id="prefRate"></select></label>
+              </div>
+              <p>
+                Original mantém a faixa disponibilizada pelo YouTube sem
+                conversão. Aumentar a taxa de saída não recupera detalhes da
+                gravação.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Sobre</h2>
+            <p>YT-Media-Downloader para Windows x64</p>
+            <div class="card">
+              <h4>Versão 0.4.0 · Candidata</h4>
+              <p>
+                Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
+                FFmpeg e FFprobe.
+              </p>
+              <p>Use apenas conteúdo que você tem autorização para baixar.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div id="prefError" role="alert" hidden></div>
+      <div class="actions">
+        <button id="defaults">
+          <i data-icon="RefreshCw"></i>Restaurar padrões</button
+        ><button id="abort">Cancelar</button
+        ><button id="save" class="primary">Salvar preferências</button>
+      </div>
+    </dialog>
+    <dialog id="discard">
+      <h2>Descartar alterações?</h2>
+      <p>As preferências ainda não foram salvas.</p>
+      <div class="actions">
+        <button id="stay">Continuar editando</button
+        ><button class="primary" id="leave">Descartar</button>
+      </div>
     </dialog>
     <div id="toast" role="status" hidden></div>
   </body>

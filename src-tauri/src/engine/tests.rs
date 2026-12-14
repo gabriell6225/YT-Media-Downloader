@@ -5,6 +5,7 @@ fn request() -> Request {
         format: "MP3".into(),
         quality: "192 kbps".into(),
         limit: 0,
+        selection: None,
     }
 }
 #[test]
@@ -35,7 +36,7 @@ fn tools() -> PathBuf {
             .into_os_string()
     }))
 }
-fn temp() -> PathBuf {
+pub(super) fn temp() -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "yt-media-test-{}",
         SystemTime::now()
@@ -387,5 +388,128 @@ fn cached_metadata_download() {
     let m = q.list().pop().unwrap();
     assert_eq!(m.state, Status::Done, "{:?}", m.error);
     assert!(m.received > 0.);
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+fn exact_selection_validation() {
+    use crate::tracks::{Selection, Track};
+    use serde_json::json;
+    let tracks = [
+        Track::parse(&json!({"format_id":"137","vcodec":"avc1","acodec":"none","height":1080,"fps":60,"dynamic_range":"HDR10","tbr":2000}),Some(10.)).unwrap(),
+        Track::parse(&json!({"format_id":"251","vcodec":"none","acodec":"opus","language":"pt","filesize":1000}),None).unwrap(),
+    ];
+    let info = serde_json::to_value(&tracks).unwrap();
+    assert_eq!(info[0]["bytes"], 2500000.0);
+    assert_eq!(info[0]["estimated"], true);
+    assert_eq!(info[1]["estimated"], false);
+    assert_eq!(info[1]["language"], "pt");
+    assert!(Track::parse(
+        &json!({"format_id":"18","has_drm":true,"acodec":"aac"}),
+        None
+    )
+    .is_none());
+    let mut sel = Selection {
+        video: Some("137".into()),
+        audio: Some("251".into()),
+    };
+    assert!(Track::check(&tracks, &sel, "MKV", Some(1080)).is_ok());
+    assert!(Track::check(&tracks, &sel, "MP4", Some(1080)).is_err());
+    assert!(Track::check(&tracks, &sel, "WEBM", Some(1080)).is_err());
+    assert!(Track::check(&tracks, &sel, "MKV", Some(720)).is_err());
+    sel.audio = Some("140".into());
+    assert!(Track::check(&tracks, &sel, "MKV", Some(1080)).is_err());
+    sel.audio = Some("140/best".into());
+    assert!(!sel.valid(false));
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn exact_tracks_merge_silent_and_original() {
+    use serde_json::json;
+    use std::process::Command;
+    let q = fixture(false);
+    let mut r = request().validate().unwrap();
+    let mut formats = vec![];
+    for (name, flag, id, v, a) in [
+        ("video.mp4", "-an", "137", "mpeg4", "none"),
+        ("audio.m4a", "-vn", "140", "none", "aac"),
+    ] {
+        let path = q.folder.join(name);
+        assert!(Command::new(q.tools.join("ffmpeg.exe"))
+            .args(["-v", "error", "-i"])
+            .arg(q.folder.join("source.mp4"))
+            .args([flag, "-c", "copy"])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        formats.push(json!({"format_id":id,"url":url::Url::from_file_path(&path).unwrap().as_str(),"ext":path.extension().unwrap().to_str().unwrap(),"vcodec":v,"acodec":a,"height":if id=="137"{Some(180)}else{None}}));
+    }
+    let fixture = json!({"id":"abcdefghijk","title":"Faixas","extractor":"generic","extractor_key":"Generic","webpage_url":r.url,"formats":formats});
+    q.preview
+        .cache_fixture(r.url.clone(), fixture.to_string().into_bytes());
+    for (format, video, audio, expected) in [
+        ("MKV", true, true, vec!["mpeg4", "aac"]),
+        ("MP4", true, false, vec!["mpeg4"]),
+        ("Original", false, true, vec!["aac"]),
+        ("MP3", false, true, vec!["mp3"]),
+    ] {
+        r.selection = Some(crate::tracks::Selection {
+            video: video.then(|| "137".into()),
+            audio: audio.then(|| "140".into()),
+        });
+        r.format = format.into();
+        r.quality = if video {
+            "180p"
+        } else if format == "Original" {
+            "Original"
+        } else {
+            "192 kbps"
+        }
+        .into();
+        q.add(r.clone()).unwrap();
+        wait_until(|| q.list()[0].state != Status::Active);
+        let m = q.list().remove(0);
+        assert_eq!(m.state, Status::Done, "{:?}", m.error);
+        let path = PathBuf::from(m.file.unwrap());
+        assert_eq!(
+            path.extension().unwrap().to_str().unwrap(),
+            if format == "Original" {
+                "m4a".to_owned()
+            } else {
+                format.to_lowercase()
+            }
+        );
+        if format == "Original" {
+            assert_eq!(
+                fs::read(&path).unwrap(),
+                fs::read(q.folder.join("audio.m4a")).unwrap()
+            )
+        }
+        let output = Command::new(q.tools.join("ffprobe.exe"))
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_name",
+                "-of",
+                "json",
+            ])
+            .arg(path)
+            .output()
+            .unwrap();
+        let streams: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            streams["streams"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["codec_name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        println!("{format} exact selection verified {expected:?}");
+    }
     fs::remove_dir_all(q.folder).unwrap();
 }

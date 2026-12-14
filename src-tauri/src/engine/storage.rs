@@ -12,9 +12,28 @@ impl Queue {
         fs::create_dir_all(&dir)?;
         let mut q = Queue::new(tools, default);
         q.store = Some(dir.join("queue.json"));
-        if let Ok(path) = fs::read_to_string(dir.join("destination.txt")) {
+        let settings = dir.join("settings.json");
+        if settings.exists() {
+            let prefs = serde_json::from_slice::<Settings>(&fs::read(&settings)?)
+                .ok()
+                .filter(Settings::valid);
+            if let Some(prefs) = prefs {
+                *q.settings.lock().unwrap() = prefs;
+            } else {
+                fs::rename(
+                    settings,
+                    dir.join(format!(
+                        "settings-invalid-{}.json",
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis()
+                    )),
+                )?;
+            }
+        } else if let Ok(path) = fs::read_to_string(dir.join("destination.txt")) {
             if Path::new(&path).is_absolute() {
-                *q.destination.lock().unwrap() = path.into()
+                q.settings.lock().unwrap().folder = path.into()
             }
         }
         let file = dir.join("queue.json");
@@ -73,7 +92,7 @@ impl Queue {
     #[cfg(windows)]
     pub fn destination(&self, id: Option<u64>) -> Result<PathBuf, String> {
         match id {
-            None => Ok(self.destination.lock().unwrap().clone()),
+            None => Ok(self.settings.lock().unwrap().folder.clone()),
             Some(id) => self
                 .list()
                 .into_iter()
@@ -81,21 +100,6 @@ impl Queue {
                 .map(|m| m.destination)
                 .ok_or("Download ausente".into()),
         }
-    }
-    #[cfg(windows)]
-    pub fn set_destination(&self, path: PathBuf) -> Result<(), String> {
-        if !path.is_dir() {
-            return Err("A pasta não está disponível.".into());
-        }
-        let mut dest = self.destination.lock().unwrap();
-        let file = self
-            .store
-            .as_ref()
-            .unwrap()
-            .with_file_name("destination.txt");
-        write(&file, path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
-        *dest = path;
-        Ok(())
     }
     #[cfg(windows)]
     pub fn recycle(&self, id: u64) -> Result<(), String> {
@@ -115,7 +119,7 @@ impl Queue {
                 || p.is_symlink()
                 || !matches!(
                     p.extension().and_then(|s| s.to_str()),
-                    Some("mp4" | "webm" | "ogg" | "opus" | "aac" | "m4a" | "mp3")
+                    Some("mkv" | "mp4" | "webm" | "ogg" | "opus" | "aac" | "m4a" | "mp3")
                 )
             {
                 return Err("O caminho do arquivo mudou. Confira a pasta.".into());
