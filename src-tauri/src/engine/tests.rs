@@ -4,6 +4,7 @@ fn request() -> Request {
         url: "https://youtu.be/abcdefghijk".into(),
         format: "MP3".into(),
         quality: "192 kbps".into(),
+        limit: 0,
     }
 }
 #[test]
@@ -109,7 +110,9 @@ fn check_format(format: &str, expected: &[&str]) {
     let mut req = request();
     if format != "MP3" {
         req.format = format.into();
-        req.quality = "720p".into();
+        if !req.audio() {
+            req.quality = "720p".into();
+        }
     }
     let id = q.add(req.clone()).unwrap();
     assert!(q.add(req).is_err());
@@ -122,7 +125,11 @@ fn check_format(format: &str, expected: &[&str]) {
     let path = PathBuf::from(m.file.unwrap());
     assert_eq!(
         path.extension().unwrap().to_str().unwrap(),
-        format.to_lowercase()
+        match format {
+            "OGG Vorbis" => "ogg".to_string(),
+            "AAC" => "m4a".to_string(),
+            _ => format.to_lowercase(),
+        }
     );
     let output = std::process::Command::new(q.tools.join("ffprobe.exe"))
         .args([
@@ -296,4 +303,89 @@ fn windows_job_kills_descendants() {
     );
     let status = parent.wait().unwrap();
     println!("Deno and FFmpeg both terminated within deadline, Deno {status}");
+}
+#[test]
+fn music_audio_only_and_limits() {
+    let mut r = request();
+    r.url = "https://music.youtube.com/watch?v=9xnRi9F-m40&si=NS_Y0GfcypAmOYoW&drli=1".into();
+    r.format = "MP4".into();
+    r.quality = "720p".into();
+    assert!(r.clone().validate().is_err());
+    r.quality = "192 kbps".into();
+    for format in ["MP3", "AAC", "Opus", "OGG Vorbis"] {
+        r.format = format.into();
+        assert_eq!(
+            r.clone().validate().unwrap().url,
+            "https://music.youtube.com/watch?v=9xnRi9F-m40"
+        );
+    }
+    r.limit = 2_000_000;
+    assert!(r.validate().is_err());
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn aac_conversion() {
+    check_format("AAC", &["aac"])
+}
+#[test]
+#[ignore = "requires media tools"]
+fn opus_conversion() {
+    check_format("Opus", &["opus"])
+}
+#[test]
+#[ignore = "requires media tools"]
+fn vorbis_conversion() {
+    check_format("OGG Vorbis", &["vorbis"])
+}
+#[test]
+#[ignore = "requires media tools"]
+fn restart_preserves_work_and_history() {
+    let base = fixture(true);
+    let root = base.folder.clone();
+    let state = temp();
+    let q = Queue::restore(tools(), root.clone(), state.clone()).unwrap();
+    let mut r = request();
+    r.limit = 128;
+    let id = q.add(r).unwrap();
+    wait_until(|| q.list()[0].received > 0.1);
+    let work = q.tasks.lock().unwrap()[0].work.clone();
+    q.shutdown();
+    assert!(work.exists());
+    drop(q);
+    let q = Queue::restore(tools(), root.clone(), state.clone()).unwrap();
+    assert_eq!(q.list()[0].state, Status::Paused);
+    assert_eq!(q.list()[0].request.limit, 128);
+    assert_eq!(q.tasks.lock().unwrap()[0].work, work);
+    q.control(Some(id), Action::Resume).unwrap();
+    wait_until(|| q.list()[0].state != Status::Active);
+    assert_eq!(q.list()[0].state, Status::Done);
+    q.shutdown();
+    let q = Queue::restore(tools(), root.clone(), state.clone()).unwrap();
+    assert_eq!(q.list()[0].state, Status::Done);
+    assert!(PathBuf::from(&q.list()[0].files[0]).is_file());
+    q.control(Some(id), Action::Remove).unwrap();
+    assert!(Queue::restore(tools(), root.clone(), state.clone())
+        .unwrap()
+        .list()
+        .is_empty());
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(state).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn cached_metadata_download() {
+    let q = fixture(false);
+    let json = fs::read(q.folder.join("fixture.json")).unwrap();
+    let r = request().validate().unwrap();
+    q.preview.cache_fixture(r.url.clone(), json);
+    fs::write(q.folder.join("fixture.json"), "invalid if cache is missed").unwrap();
+    q.add(r).unwrap();
+    assert_eq!(q.list()[0].title, "Teste");
+    wait_until(|| q.list()[0].state != Status::Active);
+    let m = q.list().pop().unwrap();
+    assert_eq!(m.state, Status::Done, "{:?}", m.error);
+    assert!(m.received > 0.);
+    fs::remove_dir_all(q.folder).unwrap();
 }

@@ -9,6 +9,8 @@ pub struct Request {
     pub url: String,
     pub format: String,
     pub quality: String,
+    #[serde(default)]
+    pub limit: u32,
 }
 
 fn valid_id(s: &str) -> bool {
@@ -19,7 +21,7 @@ fn valid_id(s: &str) -> bool {
 }
 
 // Only pass canonical, public YouTube URLs to the extractor. Never accept CLI options over IPC.
-fn youtube(raw: &str) -> Option<String> {
+pub fn youtube(raw: &str) -> Option<String> {
     if raw.len() > 4096 {
         return None;
     }
@@ -31,6 +33,11 @@ fn youtube(raw: &str) -> Option<String> {
     {
         return None;
     }
+    let host = if url.host_str()? == "music.youtube.com" {
+        "music.youtube.com"
+    } else {
+        "www.youtube.com"
+    };
     let path = url.path().trim_end_matches('/');
     let query = |key: &str| {
         url.query_pairs()
@@ -43,8 +50,7 @@ fn youtube(raw: &str) -> Option<String> {
             "/watch" => query("v")?,
             "/playlist" => {
                 let list = query("list")?;
-                return valid_id(&list)
-                    .then(|| format!("https://www.youtube.com/playlist?list={list}"));
+                return valid_id(&list).then(|| format!("https://{host}/playlist?list={list}"));
             }
             _ => path
                 .strip_prefix("/shorts/")
@@ -54,21 +60,46 @@ fn youtube(raw: &str) -> Option<String> {
         },
         _ => return None,
     };
-    (valid_id(&id) && id.len() == 11).then(|| format!("https://www.youtube.com/watch?v={id}"))
+    (valid_id(&id) && id.len() == 11).then(|| format!("https://{host}/watch?v={id}"))
 }
 
 impl Request {
     pub fn validate(mut self) -> Result<Self, String> {
         self.url =
             youtube(&self.url).ok_or("Informe o link de um vídeo ou playlist do YouTube.")?;
-        match (self.format.as_str(), self.quality.as_str()) {
-            ("MP3", "128 kbps" | "192 kbps" | "320 kbps")
-            | ("MP4" | "WEBM", "4K" | "1440p" | "1080p" | "720p" | "480p") => Ok(self),
-            _ => Err("Formato ou qualidade inválidos.".into()),
+        if self.limit > 1_048_576 {
+            return Err("Limite de banda inválido.".into());
         }
+        if self.url.starts_with("https://music.youtube.com/") && !self.audio() {
+            return Err("O YouTube Music permite apenas áudio.".into());
+        }
+        if self.audio()
+            && matches!(
+                self.quality.as_str(),
+                "128 kbps" | "192 kbps" | "256 kbps" | "320 kbps"
+            )
+        {
+            return Ok(self);
+        }
+        if matches!(self.format.as_str(), "MP4" | "WEBM") && self.height().is_some() {
+            return Ok(self);
+        }
+        Err("Formato ou qualidade inválidos.".into())
     }
-
-    pub fn command(&self, tools: &Path, folder: &Path, work: &Path) -> Command {
+    pub fn audio(&self) -> bool {
+        matches!(self.format.as_str(), "MP3" | "AAC" | "Opus" | "OGG Vorbis")
+    }
+    fn height(&self) -> Option<u32> {
+        if self.quality == "4K" {
+            return Some(2160);
+        }
+        self.quality
+            .strip_suffix('p')?
+            .parse::<u32>()
+            .ok()
+            .filter(|h| (1..=16384).contains(h) && self.quality == format!("{h}p"))
+    }
+    pub fn command(&self, tools: &Path, folder: &Path, work: &Path, cached: bool) -> Command {
         let mut cmd = Command::new(tools.join("yt-dlp.exe"));
         cmd.current_dir(tools)
             .env("DENO_NO_UPDATE_CHECK","1")
@@ -82,22 +113,27 @@ impl Request {
                    "--print","post_process:P%(id)j","--print","after_move:F%(filepath)j",
                    "--progress","--progress-delta","0.4","--progress-template",
                    "download:D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
-        if self.format == "MP3" {
+        if self.limit > 0 {
+            cmd.arg("--limit-rate").arg(format!("{}K", self.limit));
+        }
+        if self.audio() {
+            let codec = match self.format.as_str() {
+                "Opus" => "opus",
+                "AAC" => "m4a",
+                "OGG Vorbis" => "vorbis",
+                _ => "mp3",
+            };
             cmd.args([
                 "-f",
                 "ba/b",
                 "-x",
                 "--audio-format",
-                "mp3",
+                codec,
                 "--audio-quality",
             ])
             .arg(self.quality.replace(" kbps", "K"));
         } else {
-            let height = if self.quality == "4K" {
-                "2160"
-            } else {
-                self.quality.trim_end_matches('p')
-            };
+            let height = self.height().expect("validated height");
             let (ext, audio) = if self.format == "MP4" {
                 ("mp4", "m4a")
             } else {
@@ -120,8 +156,16 @@ impl Request {
                     "0",
                 ]);
             }
+            if cached {
+                cmd.args(["--enable-file-urls", "--load-info-json", "-"]);
+                return cmd;
+            }
             cmd.args(["--enable-file-urls", "--load-info-json"])
                 .arg(folder.join("fixture.json"));
+            return cmd;
+        }
+        if cached {
+            cmd.args(["--load-info-json", "-"]);
             return cmd;
         }
         cmd.arg(if self.url.contains("/playlist?") {
@@ -135,7 +179,7 @@ impl Request {
     }
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Active,
@@ -144,7 +188,7 @@ pub enum Status {
     Error,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Media {
     pub id: u64,
     #[serde(flatten)]
@@ -163,6 +207,8 @@ pub struct Media {
     pub error: Option<String>,
     pub file: Option<String>,
     pub completed: usize,
+    pub destination: std::path::PathBuf,
+    pub files: Vec<String>,
 }
 
 impl Media {
@@ -189,6 +235,8 @@ impl Media {
             error: None,
             file: None,
             completed: 0,
+            destination: Default::default(),
+            files: vec![],
         }
     }
     pub fn update(&mut self, line: &str) {
@@ -203,6 +251,9 @@ impl Media {
                 if let Ok(meta) = std::fs::metadata(&path) {
                     if meta.is_file() {
                         self.mb = meta.len() as f64 / 1e6;
+                        if !self.files.contains(&path) {
+                            self.files.push(path.clone());
+                        }
                         self.file = Some(path);
                         self.completed += 1;
                     }
@@ -274,7 +325,6 @@ mod tests {
         }
         for s in [
             "https://youtu.be/abcdefghijk?t=22",
-            "https://music.youtube.com/watch?v=abcdefghijk&list=PL1",
             "https://youtube.com/shorts/abcdefghijk",
         ] {
             assert_eq!(
@@ -292,6 +342,7 @@ mod tests {
                 url: String::new(),
                 format: "MP3".into(),
                 quality: "128 kbps".into(),
+                limit: 0,
             },
         );
         m.update(r#"M{"title":"Teste","id":"1234567890A"}"#);

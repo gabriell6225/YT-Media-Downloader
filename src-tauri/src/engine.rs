@@ -1,3 +1,4 @@
+mod storage;
 use crate::media::{Media, Request, Status};
 use serde::Deserialize;
 use std::{
@@ -21,17 +22,26 @@ pub enum Action {
     Remove,
 }
 
+#[derive(serde::Serialize, Deserialize)]
 struct Task {
     media: Media,
     work: PathBuf,
+    #[serde(skip)]
     running: Option<Arc<AtomicBool>>,
+    #[serde(skip)]
     removed: bool,
 }
 
 #[derive(Clone)]
 pub struct Queue {
-    tools: PathBuf,
+    pub(crate) tools: PathBuf,
+    #[cfg(test)]
     folder: PathBuf,
+    #[cfg(windows)]
+    pub(crate) picked: Arc<Mutex<Option<PathBuf>>>,
+    destination: Arc<Mutex<PathBuf>>,
+    store: Option<PathBuf>,
+    pub(crate) preview: Arc<crate::preview::Probe>,
     tasks: Arc<Mutex<Vec<Task>>>,
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -40,7 +50,13 @@ impl Queue {
     pub fn new(tools: PathBuf, folder: PathBuf) -> Self {
         Self {
             tools,
-            folder,
+            #[cfg(test)]
+            folder: folder.clone(),
+            #[cfg(windows)]
+            picked: Default::default(),
+            destination: Arc::new(Mutex::new(folder)),
+            store: None,
+            preview: Default::default(),
             tasks: Default::default(),
         }
     }
@@ -55,24 +71,33 @@ impl Queue {
             .collect()
     }
     pub fn add(&self, request: Request) -> Result<u64, String> {
+        let folder = self.destination.lock().unwrap().clone();
+        self.add_in(request, folder)
+    }
+    pub fn add_in(&self, request: Request, folder: PathBuf) -> Result<u64, String> {
         let request = request.validate()?;
         for exe in ["yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe"] {
             if !self.tools.join(exe).is_file() {
                 return Err(format!("{exe} ausente. Reinstale o aplicativo."));
             }
         }
-        fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
+
+        fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let work = self.folder.join(format!(".yt-media-{stamp}-{id}"));
+        let work = folder.join(format!(".yt-media-{stamp}-{id}"));
         let mut tasks = self.tasks.lock().unwrap();
-        if tasks
-            .iter()
-            .any(|t| !t.removed && t.media.request == request && t.media.state != Status::Done)
-        {
+        if tasks.iter().any(|t| {
+            !t.removed
+                && t.media.destination == folder
+                && t.media.request.url == request.url
+                && t.media.request.format == request.format
+                && t.media.request.quality == request.quality
+                && t.media.state != Status::Done
+        }) {
             return Err(
                 "Este download já está na lista. Retome ou remova o item existente.".into(),
             );
@@ -80,31 +105,35 @@ impl Queue {
         if tasks.len() >= 300 {
             return Err("Remova itens da lista antes de adicionar outros.".into());
         }
-        fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar em Downloads: {e}"))?;
+        fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
+        let mut media = Media::new(id, request);
+        media.destination = folder;
+        if let Some(meta) = self.preview.metadata(&media.request.url) {
+            media.title = meta.title;
+            media.thumbnail = meta.thumbnail;
+            media.duration = Some(meta.duration);
+            if !meta.channel.is_empty() {
+                media.channel = meta.channel
+            }
+        }
         tasks.push(Task {
-            media: Media::new(id, request),
+            media,
             work,
             running: None,
             removed: false,
         });
+        if let Err(e) = self.save(&tasks) {
+            let _ = fs::remove_dir(tasks.pop().unwrap().work);
+            return Err(e);
+        }
         drop(tasks);
         self.pump();
         Ok(id)
     }
-    #[cfg(windows)]
     pub fn shutdown(&self) {
-        // Stop queued jobs first, then let running workers reap their process trees.
-        {
-            let mut tasks = self.tasks.lock().unwrap();
-            for task in tasks.iter_mut() {
-                task.removed = true;
-                if let Some(c) = &task.running {
-                    c.store(true, Ordering::Release)
-                } else if task.media.state != Status::Done {
-                    let _ = fs::remove_dir_all(&task.work);
-                }
-            }
-        }
+        #[cfg(windows)]
+        self.preview.cancel();
+        let _ = self.control(None, Action::Pause);
         for _ in 0..40 {
             if !self
                 .tasks
@@ -139,6 +168,10 @@ impl Queue {
                 Action::Resume
                     if m.state == Status::Paused || (id.is_some() && m.state == Status::Error) =>
                 {
+                    if !m.destination.is_dir() {
+                        return Err("Pasta de destino indisponível.".into());
+                    }
+                    fs::create_dir_all(&task.work).map_err(|e| e.to_string())?;
                     m.state = Status::Active;
                     m.phase = "Na fila".into();
                     m.error = None;
@@ -154,9 +187,10 @@ impl Queue {
             }
         }
         tasks.retain(|t| !t.removed || t.running.is_some());
+        let saved = self.save(&tasks);
         drop(tasks);
         self.pump();
-        Ok(())
+        saved
     }
     // A paused process keeps its slot until it exits. Never start two writers for one task.
     fn pump(&self) {
@@ -205,13 +239,19 @@ impl Queue {
                     }
                 }
                 tasks.retain(|t| !t.removed || t.running.is_some());
+                if let Err(e) = queue.save(&tasks) {
+                    eprintln!("{e}")
+                }
                 drop(tasks);
                 queue.pump();
             });
         }
     }
     fn run(&self, m: &Media, work: &std::path::Path, cancel: &AtomicBool) -> Result<(), String> {
-        let mut cmd = m.request.command(&self.tools, &self.folder, work);
+        let info = self.preview.cached(&m.request.url);
+        let mut cmd = m
+            .request
+            .command(&self.tools, &m.destination, work, info.is_some());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -219,7 +259,11 @@ impl Queue {
             cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
         }
         let mut child = cmd
-            .stdin(Stdio::null())
+            .stdin(if info.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -230,6 +274,13 @@ impl Queue {
             let _ = child.wait();
             format!("Falha ao controlar o processo: {e}")
         })?);
+        if let Some(data) = info {
+            use std::io::Write;
+            let mut stdin = child.stdin.take().unwrap();
+            thread::spawn(move || {
+                let _ = stdin.write_all(&data);
+            });
+        }
         let stderr = child.stderr.take().unwrap();
         let errors = thread::spawn(move || {
             let mut last = String::new();

@@ -1,6 +1,8 @@
 export type State = "active" | "paused" | "done" | "error";
 export interface Media {
   id: number;
+  limit: number;
+  destination: string;
   title: string;
   channel: string;
   format: string;

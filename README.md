@@ -1,4 +1,4 @@
-# YT-Media-Downloader 0.2.0
+# YT-Media-Downloader 0.3.0
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
@@ -6,11 +6,13 @@
 
 Baixe o artefato de uma execução bem-sucedida do [GitHub Actions](https://github.com/gabriell6225/YT-Media-Downloader/actions/workflows/windows.yml). Extraia o ZIP e compare o resultado de `Get-FileHash ./*.exe -Algorithm SHA256` com `SHA256SUMS.txt`. Execute o instalador e abra o aplicativo pelo menu Iniciar. Cole o link, selecione o formato e a qualidade e inicie o download. Use apenas conteúdo que tenha autorização para baixar.
 
-- Os arquivos são salvos na pasta Downloads do Windows. Remover um item da lista mantém os arquivos já finalizados.
-- MP3 usa 128, 192 ou 320 kbps. O FFmpeg converte o áudio. Para MP4 e WebM, a resolução selecionada é um teto, de 480p a 2160p. São escolhidas faixas compatíveis que o FFmpeg combina quando necessário. A seleção pode falhar se a origem não oferecer o formato solicitado.
+- A pasta padrão começa em Downloads. Altere em Configurações ou escolha outro destino só para a próxima tarefa. O limite por transferência é em KiB/s (1024 equivale a 1 MiB/s). Em branco, não há limite configurado.
+- Após inserir o link em Novo download, confira a miniatura, a duração e as resoluções disponíveis para MP4 e WebM. Em playlists ou se a prévia falhar, a resolução selecionada é o máximo desejado. A análise mais recente de um vídeo pode ser reutilizada por até 120 segundos na memória do processo. A velocidade da consulta depende do YouTube, da rede e das ferramentas locais.
+- Links de music.youtube.com ficam restritos a MP3, AAC (.m4a), Opus (.opus) ou OGG Vorbis (.ogg). A taxa é um alvo de conversão. Se a faixa já estiver no codec de destino, o yt-dlp pode reaproveitá-la.
+- Remover da lista preserva a mídia concluída. Enviar à Lixeira pede confirmação e abrange os arquivos associados ao item, inclusive uma playlist. Confira os caminhos antes de confirmar.
 - Um link de vídeo com o parâmetro list baixa apenas o vídeo. Para baixar toda a lista, use o endereço youtube.com/playlist?list=... . Cada playlist ocupa uma linha e mostra o item em execução. O progresso é por fluxo de mídia e pode recomeçar quando o áudio ou o próximo vídeo começar.
 - A fila executa até duas tarefas por vez. Pausar interrompe a árvore de processos. Retomar usa o suporte do yt-dlp a arquivos parciais, que depende do servidor e da fase da transferência. A conversão pode reiniciar.
-- As preferências ficam salvas. A fila dura uma sessão. Fechar o aplicativo cancela os downloads em curso e limpa os temporários dessa sessão. Minimize a janela para continuar baixando.
+- Ao fechar normalmente, o aplicativo interrompe as transferências e guarda fila, histórico e preferências localmente. Os downloads interrompidos voltam pausados. Não exclua as pastas .yt-media-* de trabalhos pendentes. A versão 0.2.0 não registrava o histórico em disco. Arquivos concluídos nela continuam na pasta original, fora da nova lista.
 - A aba Falhas permite repetir uma tentativa. Abra Detalhes para consultar a mensagem ou o último arquivo. Não há importação de cookies, autenticação ou suporte a DRM.
 
 ## Desenvolvimento no Windows x64
@@ -36,6 +38,8 @@ O frontend chama invoke da API Tauri. Não há servidor HTTP de aplicação, ser
 | start_download | request com url, format e quality | ID numérico da tarefa |
 | list_downloads | nenhuma | lista de Media ordenada da mais nova à mais antiga |
 | control_download | id e action (pause, resume ou remove) | sucesso ou erro |
+
+A prévia usa analyze_link e cancel_analysis. get_folder, choose_folder, save_folder e open_folder cuidam das pastas. recycle_download recebe o ID de uma tarefa concluída e exige confirmação nativa.
 
 Com id nulo, pause e resume agem em lote. A remoção exige ID. A interface consulta a lista a cada 500 ms enquanto há tarefas ativas. O Rust valida links e opções, cria os argumentos sem shell e acompanha o processo até detectar o arquivo final. O Windows Job Object encerra processos filhos. Nenhuma rota IPC permite enviar caminhos de executáveis ou argumentos arbitrários.
 

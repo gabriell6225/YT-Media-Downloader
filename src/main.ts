@@ -21,14 +21,15 @@ import {
   CircleCheck,
   Info,
   Trash2,
+  ListMinus,
+  RefreshCw,
   Download,
   CirclePause,
   type IconNode,
 } from "lucide";
 import { isTauri, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { downloadDir } from "@tauri-apps/api/path";
-import { openPath } from "@tauri-apps/plugin-opener";
+
 import { decimal, size, eta, states, type Filter, type Media } from "./queue";
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -45,7 +46,10 @@ const icons = {
   Search,
   FolderOpen,
   Info,
+  Video,
   Trash2,
+  ListMinus,
+  RefreshCw,
 };
 const icon = (node: IconNode) =>
   createElement(node, { "aria-hidden": "true" }).outerHTML;
@@ -72,16 +76,16 @@ if (isTauri()) {
   $("#max").onclick = () => win.toggleMaximize();
   $("#close").onclick = () => win.close();
 }
-async function openDownloads() {
+async function openDownloads(id: number | null = null) {
   if (!isTauri())
     return notify("Abra o aplicativo desktop para acessar a pasta Downloads.");
   try {
-    await openPath(await downloadDir());
+    await invoke("open_folder", { id });
   } catch {
-    notify("Não foi possível abrir a pasta Downloads.");
+    notify("Não foi possível abrir a pasta.");
   }
 }
-$("#folder").onclick = openDownloads;
+$("#folder").onclick = () => openDownloads();
 
 const preferences = JSON.parse(
   localStorage.getItem("preferences") || '{"format":"MP4","quality":"1080p"}',
@@ -121,7 +125,7 @@ function metrics(m: Media) {
     </div>`;
 }
 function row(m: Media) {
-  const mediaIcon = m.format === "MP3" ? Music2 : Video;
+  const mediaIcon = audio.includes(m.format) ? Music2 : Video;
   const [action, symbol] =
     m.state === "active"
       ? (["Pausar", Pause] as const)
@@ -248,11 +252,12 @@ list.onclick = (e) => {
     (item) => item.id === Number(btn.closest("article")!.dataset.id),
   )!;
   if (btn.classList.contains("action")) {
-    if (m.state === "done") return openDownloads();
+    if (m.state === "done") return openDownloads(m.id);
     void control(m.state === "active" ? "pause" : "resume", m.id);
   } else {
     const close = selected === m && !menu.hidden;
     selected = m;
+    $("#recycle").hidden = m.state !== "done";
     menu.hidden = close;
     const rect = btn.getBoundingClientRect();
     menu.style.right = innerWidth - rect.right + "px";
@@ -277,6 +282,14 @@ document.onkeydown = (e) => {
     search(true);
   }
 };
+$("#recycle").onclick = async () => {
+  try {
+    await invoke("recycle_download", { id: selected.id });
+    await sync();
+  } catch (e) {
+    notify(String(e));
+  }
+};
 $("#remove").onclick = () => {
   void control("remove", selected.id);
 };
@@ -290,7 +303,8 @@ $("#details").onclick = () => {
     m.format + " • " + m.quality + " • " + size(m.mb),
     states[m.state] + " (" + Math.floor(m.percent) + "%)",
     m.error,
-    m.file,
+    m.limit ? m.limit + " KiB/s" : "Sem limite de velocidade",
+    m.file || m.destination,
     m.completed > 1 ? m.completed + " arquivos" : null,
   ]
     .filter(Boolean)
@@ -303,30 +317,185 @@ const url = input("#url"),
 const options = $<HTMLDialogElement>("dialog");
 const format = $<HTMLSelectElement>("#format"),
   quality = $<HTMLSelectElement>("#quality");
+const submit = $<HTMLButtonElement>("#submit"),
+  limit = input("#limit");
+const audio = ["MP3", "Opus", "AAC", "OGG Vorbis"];
+interface Preview {
+  title: string;
+  channel: string;
+  duration: string;
+  thumbnail: string | null;
+  playlist: boolean;
+  mp4: number[];
+  webm: number[];
+}
+let preview: Preview | undefined,
+  picked = false,
+  analysis = 0,
+  debounce: number;
+function isMusic() {
+  try {
+    return (
+      !link.disabled &&
+      new URL(link.value.trim()).hostname === "music.youtube.com"
+    );
+  } catch {
+    return false;
+  }
+}
+function problem(message = "") {
+  $("#problem").hidden = !message;
+  $("#problem").textContent = message;
+}
 function qualities() {
-  const values =
-    format.value === "MP3"
-      ? ["320 kbps", "192 kbps", "128 kbps"]
-      : ["4K", "1440p", "1080p", "720p", "480p"];
+  const music = isMusic();
+  const sound = audio.includes(format.value);
+  const heights = format.value === "MP4" ? preview?.mp4 : preview?.webm;
+  const values = sound
+    ? ["320 kbps", "256 kbps", "192 kbps", "128 kbps"]
+    : preview && !preview.playlist
+      ? heights!.map((h) => (h === 2160 ? "4K" : h + "p"))
+      : ["4K", "1440p", "1080p", "720p", "480p", "360p"];
   quality.replaceChildren(...values.map((v) => new Option(v, v)));
   if (values.includes(preferences.quality)) quality.value = preferences.quality;
+  else if (sound) quality.value = "192 kbps";
+  $("#qualityLabel span").textContent = sound
+    ? "Taxa de bits"
+    : preview && !preview.playlist
+      ? "Resolução"
+      : "Resolução máxima";
+  $("#hint").textContent = link.disabled
+    ? "A pasta e o limite valerão para novos downloads. Deixe o limite em branco para usar toda a banda disponível."
+    : (music ? "YouTube Music • Somente áudio. " : "") +
+      (preview?.playlist ? "A playlist inteira será baixada. " : "") +
+      (sound
+        ? format.value === "AAC"
+          ? "Áudio AAC em arquivo .m4a."
+          : format.value === "OGG Vorbis"
+            ? "Áudio Vorbis em arquivo .ogg."
+            : "A qualidade final depende do áudio original."
+        : "");
+  $("#hint").hidden = !$("#hint").textContent;
+}
+function formats() {
+  const values = [...audio];
+  if (!isMusic()) {
+    if (!preview || preview.playlist || preview.webm.length)
+      values.unshift("WEBM");
+    if (!preview || preview.playlist || preview.mp4.length)
+      values.unshift("MP4");
+  }
+  const chosen = format.value || preferences.format;
+  format.replaceChildren(
+    ...values.map((v) => new Option(v === "WEBM" ? "WebM" : v, v)),
+  );
+  if (values.includes(chosen)) format.value = chosen;
+  else if (values.includes(preferences.format))
+    format.value = preferences.format;
+  qualities();
 }
 format.onchange = qualities;
+const photo = $<HTMLImageElement>("#photo");
+photo.onerror = () => (photo.hidden = true);
+function analyze() {
+  const generation = ++analysis;
+  clearTimeout(debounce);
+  problem();
+  preview = undefined;
+  photo.hidden = true;
+  photo.removeAttribute("src");
+  $("#duration").textContent = "";
+  $("#retry").hidden = true;
+  const value = link.value.trim();
+  const settings = link.disabled;
+  $("#preview").hidden = settings;
+  $("#mediaTitle").textContent = value
+    ? "Consultando o YouTube…"
+    : "Prévia da mídia";
+  $("#author").textContent = value
+    ? "Buscando miniatura e formatos disponíveis"
+    : "Cole um link para ver as opções disponíveis.";
+  $("#cover").classList.toggle("loading", !!value && !settings);
+  submit.disabled = false;
+  formats();
+  if (settings || !value) return;
+  submit.disabled = true;
+  debounce = window.setTimeout(async () => {
+    try {
+      if (!isTauri())
+        throw new Error("Abra a versão para Windows para consultar o YouTube.");
+      const data = await invoke<Preview>("analyze_link", { url: value });
+      if (generation !== analysis) return;
+      preview = data;
+      $("#mediaTitle").textContent = data.title || "YouTube";
+      $("#author").textContent = [
+        data.playlist ? "Playlist" : "",
+        data.channel || "YouTube",
+      ]
+        .filter(Boolean)
+        .join(" • ");
+      if (data.thumbnail) {
+        photo.src = data.thumbnail;
+        photo.hidden = false;
+      }
+      $("#duration").textContent = data.duration;
+      formats();
+    } catch (e) {
+      if (generation !== analysis) return;
+      $("#mediaTitle").textContent = "Prévia indisponível";
+      $("#author").textContent = String(e).replace(/^Error: /, "");
+      $("#retry").hidden = false;
+      $("#hint").hidden = false;
+      $("#hint").textContent =
+        "Você pode tentar novamente ou iniciar com a qualidade máxima selecionada.";
+    } finally {
+      if (generation === analysis) {
+        submit.disabled = false;
+        $("#cover").classList.remove("loading");
+      }
+    }
+  }, 350);
+}
+$("#retry").onclick = analyze;
+function setFolder(path: string) {
+  $("#directory").textContent = path;
+  $("#choose").title = path;
+}
+$("#choose").onclick = async () => {
+  try {
+    const path = await invoke<string | null>("choose_folder");
+    if (path) {
+      picked = true;
+      setFolder(path);
+    }
+  } catch {
+    problem("Não foi possível abrir o seletor de pastas.");
+  }
+};
 function showOptions(settings: boolean) {
   $("h2").textContent = settings ? "Configurações" : "Novo download";
-  $("#submit").textContent = settings
-    ? "Salvar preferências"
-    : "Iniciar download";
-  $("#source").hidden = link.disabled = settings;
-
-  link.value = url.value.trim();
-  link.setCustomValidity("");
-
-  format.value = preferences.format;
-  qualities();
+  submit.textContent = settings ? "Salvar preferências" : "Iniciar download";
+  link.disabled = $("#source").hidden = settings;
+  link.value = settings ? "" : url.value.trim();
+  format.replaceChildren();
+  limit.value = preferences.limit ? String(preferences.limit) : "";
+  picked = false;
+  setFolder("Downloads");
+  if (isTauri())
+    invoke<string>("get_folder")
+      .then((dir) => {
+        if (!picked) setFolder(dir);
+      })
+      .catch((e) => problem(String(e)));
   options.showModal();
+  analyze();
   if (!settings) link.focus();
 }
+options.onclose = () => {
+  analysis++;
+  clearTimeout(debounce);
+  if (isTauri()) void invoke("cancel_analysis");
+};
 $("#paste").onclick = async () => {
   url.focus();
   try {
@@ -343,39 +512,40 @@ $("#add").onsubmit = (e) => {
   showOptions(false);
 };
 $("#cancel").onclick = () => options.close();
-link.oninput = () => link.setCustomValidity("");
+link.oninput = analyze;
 $("#options").onsubmit = async (e) => {
   e.preventDefault();
-  const request = { format: format.value, quality: quality.value };
-  if (link.disabled) {
-    Object.assign(preferences, request);
-    localStorage.setItem("preferences", JSON.stringify(preferences));
-    notify("Preferências salvas");
-  } else {
-    if (!isTauri())
-      return notify("Abra o aplicativo do Windows para iniciar o download.");
-    const submit = $<HTMLButtonElement>("#submit");
-    submit.disabled = true;
-    try {
+  if (submit.disabled) return;
+  const request = {
+    format: format.value,
+    quality: quality.value,
+    limit: Number(limit.value || 0),
+  };
+  submit.disabled = true;
+  try {
+    if (link.disabled) {
+      if (picked) await invoke("save_folder");
+      Object.assign(preferences, request);
+      localStorage.setItem("preferences", JSON.stringify(preferences));
+      notify("Preferências salvas");
+    } else {
+      if (!isTauri()) throw new Error("Use o aplicativo para Windows.");
       await invoke("start_download", {
         request: { ...request, url: link.value.trim() },
+        usePicked: picked,
       });
-    } catch (e) {
-      link.setCustomValidity(String(e));
-      link.reportValidity();
-      return;
-    } finally {
-      submit.disabled = false;
+      url.value = "";
+      filter = "all";
+      search(false);
+      $("main").scrollTop = 0;
+      await sync();
     }
-    url.value = "";
-    filter = "all";
-    search(false);
-    $("main").scrollTop = 0;
-    await sync();
+    options.close();
+  } catch (error) {
+    problem(String(error));
+  } finally {
+    submit.disabled = false;
   }
-  options.close();
 };
-format.addEventListener("change", () => link.setCustomValidity(""));
-quality.addEventListener("change", () => link.setCustomValidity(""));
 render();
 if (isTauri()) void sync();

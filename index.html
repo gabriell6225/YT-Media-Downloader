@@ -79,34 +79,65 @@
           </button>
         </div>
         <label id="source"
-          >Link do YouTube<input
+          >Link do YouTube
+          <input
             id="link"
             required
             type="url"
-            placeholder="https://www.youtube.com/..."
+            placeholder="Cole o link do vídeo, música ou playlist"
             autocomplete="off"
-        /></label>
-        <div class="pair">
-          <label
-            >Formato<select id="format">
-              <option>MP4</option>
-              <option>MP3</option>
-              <option>WEBM</option>
-            </select></label
-          >
-          <label>Qualidade<select id="quality"></select></label>
+          />
+        </label>
+        <div id="preview" aria-live="polite">
+          <div id="cover">
+            <i data-icon="Video"></i><img id="photo" alt="" hidden /><small
+              id="duration"
+            ></small>
+          </div>
+          <div class="preview-copy">
+            <strong id="mediaTitle"></strong><span id="author"></span>
+          </div>
+          <button id="retry" type="button" hidden title="Tentar novamente">
+            <i data-icon="RefreshCw"></i>
+          </button>
         </div>
-        <p>
-          Os arquivos serão salvos em Downloads. Para vídeos, será usada a
-          melhor resolução disponível até o limite escolhido. Para baixar uma
-          playlist inteira, cole o link da playlist.
-        </p>
+        <div class="pair">
+          <label>Formato<select id="format"></select></label>
+          <label id="qualityLabel"
+            ><span>Qualidade</span
+            ><select id="quality"></select
+          ></label>
+        </div>
+        <div id="location">
+          <span>Salvar em</span>
+          <button id="choose" type="button">
+            <i data-icon="FolderOpen"></i><span id="directory">Downloads</span
+            ><span>Alterar</span>
+          </button>
+        </div>
+        <label id="band"
+          >Limite de velocidade por download
+          <div>
+            <input
+              id="limit"
+              type="number"
+              placeholder="Sem limite"
+              min="1"
+              max="1048576"
+              step="1"
+              inputmode="numeric"
+            /><span>KiB/s</span>
+          </div>
+        </label>
+        <p id="hint"></p>
+        <div id="problem" role="alert" hidden></div>
         <button class="primary" id="submit"></button>
       </form>
     </dialog>
     <div id="menu" hidden>
       <button id="details"><i data-icon="Info"></i>Detalhes</button>
-      <button id="remove"><i data-icon="Trash2"></i>Remover da lista</button>
+      <button id="recycle"><i data-icon="Trash2"></i>Enviar à Lixeira</button>
+      <button id="remove"><i data-icon="ListMinus"></i>Remover da lista</button>
     </div>
     <dialog id="info">
       <div class="heading">

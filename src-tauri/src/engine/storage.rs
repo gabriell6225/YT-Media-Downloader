@@ -1,0 +1,149 @@
+use super::*;
+use std::path::Path;
+
+pub(super) fn write(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, data)?;
+    fs::rename(tmp, path)
+}
+
+impl Queue {
+    pub fn restore(tools: PathBuf, default: PathBuf, dir: PathBuf) -> std::io::Result<Self> {
+        fs::create_dir_all(&dir)?;
+        let mut q = Queue::new(tools, default);
+        q.store = Some(dir.join("queue.json"));
+        if let Ok(path) = fs::read_to_string(dir.join("destination.txt")) {
+            if Path::new(&path).is_absolute() {
+                *q.destination.lock().unwrap() = path.into()
+            }
+        }
+        let file = dir.join("queue.json");
+        if !file.exists() {
+            return Ok(q);
+        }
+        let result = serde_json::from_slice::<Vec<Task>>(&fs::read(&file)?);
+        let Ok(mut tasks) = result else {
+            fs::rename(
+                file,
+                dir.join(format!(
+                    "queue-invalid-{}.json",
+                    SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis()
+                )),
+            )?;
+            return Ok(q);
+        };
+        tasks.retain(|t| {
+            let m = &t.media;
+            m.destination.is_absolute()
+                && t.work.parent() == Some(m.destination.as_path())
+                && t.work
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_prefix(".yt-media-"))
+                    .is_some_and(|s| {
+                        !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit() || c == b'-')
+                    })
+                && m.request.clone().validate().is_ok()
+        });
+        for task in &mut tasks {
+            let m = &mut task.media;
+            NEXT.fetch_max(m.id.saturating_add(1), Ordering::Relaxed);
+            if m.state == Status::Active {
+                m.state = Status::Paused;
+            }
+            m.speed = 0.;
+            m.eta = None;
+        }
+        *q.tasks.lock().unwrap() = tasks;
+        Ok(q)
+    }
+
+    pub(super) fn save(&self, tasks: &[Task]) -> Result<(), String> {
+        let Some(path) = &self.store else {
+            return Ok(());
+        };
+        let keep: Vec<_> = tasks.iter().filter(|t| !t.removed).collect();
+        write(path, &serde_json::to_vec(&keep).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("Não foi possível salvar a fila: {e}"))
+    }
+
+    #[cfg(windows)]
+    pub fn destination(&self, id: Option<u64>) -> Result<PathBuf, String> {
+        match id {
+            None => Ok(self.destination.lock().unwrap().clone()),
+            Some(id) => self
+                .list()
+                .into_iter()
+                .find(|m| m.id == id)
+                .map(|m| m.destination)
+                .ok_or("Download ausente".into()),
+        }
+    }
+    #[cfg(windows)]
+    pub fn set_destination(&self, path: PathBuf) -> Result<(), String> {
+        if !path.is_dir() {
+            return Err("A pasta não está disponível.".into());
+        }
+        let mut dest = self.destination.lock().unwrap();
+        let file = self
+            .store
+            .as_ref()
+            .unwrap()
+            .with_file_name("destination.txt");
+        write(&file, path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+        *dest = path;
+        Ok(())
+    }
+    #[cfg(windows)]
+    pub fn recycle(&self, id: u64) -> Result<(), String> {
+        let media = self
+            .list()
+            .into_iter()
+            .find(|m| m.id == id && m.state == Status::Done)
+            .ok_or("Download não concluído")?;
+        let mut paths = vec![];
+        for name in media.files {
+            let p = PathBuf::from(name);
+            if !p.exists() {
+                continue;
+            }
+            if p.parent() != Some(media.destination.as_path())
+                || !p.is_file()
+                || p.is_symlink()
+                || !matches!(
+                    p.extension().and_then(|s| s.to_str()),
+                    Some("mp4" | "webm" | "ogg" | "opus" | "aac" | "m4a" | "mp3")
+                )
+            {
+                return Err("O caminho do arquivo mudou. Confira a pasta.".into());
+            }
+            paths.push(p)
+        }
+        if paths.is_empty() {
+            return Err("Arquivo não encontrado.".into());
+        }
+        let message = if paths.len() == 1 {
+            paths[0].display().to_string()
+        } else {
+            format!(
+                "{} arquivos da playlist em {}",
+                paths.len(),
+                media.destination.display()
+            )
+        };
+        if rfd::MessageDialog::new()
+            .set_title("Enviar à Lixeira?")
+            .set_description(&message)
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show()
+            == rfd::MessageDialogResult::Yes
+        {
+            trash::delete_all(&paths).map_err(|e| e.to_string())?;
+            self.control(Some(id), Action::Remove)?;
+        }
+        Ok(())
+    }
+}
