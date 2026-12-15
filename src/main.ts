@@ -592,7 +592,7 @@ async function batch(source: string, auto: boolean) {
 }
 $("#bulk").onclick = () => void batch(url.value.trim(), false);
 for (const input of [url, link]) {
-  input.onpaste = (event) => {
+  input.onpaste = (event: ClipboardEvent) => {
     const text = event.clipboardData?.getData("text/plain").trim();
     if (text && /\s/.test(text)) {
       event.preventDefault();
