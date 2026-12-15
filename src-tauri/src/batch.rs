@@ -96,7 +96,10 @@ mod tests {
             parsed.urls[0],
             "https://www.youtube.com/playlist?list=PLDi3BgFShKRyoEW2eyKAtV790PSGNVlzM"
         );
-        assert_eq!(parsed.urls[1], "https://www.youtube.com/watch?v=abcdefghijk");
+        assert_eq!(
+            parsed.urls[1],
+            "https://www.youtube.com/watch?v=abcdefghijk"
+        );
         assert!(parsed.urls[2].starts_with("https://music.youtube.com/"));
         assert!(parse(" \n --exec https://example.com").is_err());
         assert!(parse(&"a".repeat(1_048_577)).is_err());
