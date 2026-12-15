@@ -34,6 +34,13 @@ struct Task {
     removed: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchItem {
+    request: Request,
+    title: String,
+}
+
 #[derive(Clone)]
 pub struct Queue {
     pub(crate) tools: PathBuf,
@@ -77,7 +84,64 @@ impl Queue {
         self.add_in(request, folder)
     }
     pub fn add_in(&self, request: Request, folder: PathBuf) -> Result<u64, String> {
-        let request = request.validate()?;
+        let item = BatchItem {
+            request,
+            title: String::new(),
+        };
+        Ok(self.enqueue(vec![item], Some(folder))?[0])
+    }
+    pub fn add_batch(&self, items: Vec<BatchItem>, use_picked: bool) -> Result<Vec<u64>, String> {
+        let folder = if use_picked {
+            let picked = self.picked.lock().unwrap();
+            Some(picked.last().cloned().ok_or("Escolha uma pasta.")?)
+        } else {
+            None
+        };
+        self.enqueue(items, folder)
+    }
+    fn enqueue(&self, items: Vec<BatchItem>, folder: Option<PathBuf>) -> Result<Vec<u64>, String> {
+        if items.is_empty() || items.len() > 300 {
+            return Err("Selecione entre 1 e 300 itens.".into());
+        }
+        let settings = self.settings.lock().unwrap().clone();
+        let mut tasks = self.tasks.lock().unwrap();
+        if tasks.len() + items.len() > 300 {
+            let free = 300_usize.saturating_sub(tasks.len());
+            return Err(format!("A fila tem {free} vagas. Selecione menos itens."));
+        }
+        // Keep the queue locked until the whole batch is durable. Never start a partial batch.
+        let before = tasks.len();
+        let mut ids = Vec::with_capacity(items.len());
+        let result = items.into_iter().enumerate().try_for_each(|(i, item)| {
+            let dest = folder
+                .clone()
+                .unwrap_or_else(|| settings.destination(item.request.audio()));
+            let id = self
+                .stage(item, dest, &mut tasks)
+                .map_err(|e| format!("Item {} · {e}", i + 1))?;
+            ids.push(id);
+            Ok::<(), String>(())
+        });
+        if let Err(e) = result.and_then(|_| self.save(&tasks)) {
+            for task in tasks.drain(before..) {
+                let _ = fs::remove_dir(task.work);
+            }
+            return Err(e);
+        }
+        drop(tasks);
+        self.pump();
+        Ok(ids)
+    }
+    fn stage(
+        &self,
+        item: BatchItem,
+        folder: PathBuf,
+        tasks: &mut Vec<Task>,
+    ) -> Result<u64, String> {
+        let request = item.request.validate()?;
+        if request.url.contains("/playlist?") {
+            return Err("Analise a playlist e selecione os vídeos antes de iniciar.".into());
+        }
         if let Some(selection) = &request.selection {
             let meta = self
                 .preview
@@ -103,7 +167,6 @@ impl Queue {
             .unwrap_or_default()
             .as_nanos();
         let work = folder.join(format!(".yt-media-{stamp}-{id}"));
-        let mut tasks = self.tasks.lock().unwrap();
         if tasks.iter().any(|t| {
             !t.removed
                 && t.media.destination == folder
@@ -117,12 +180,15 @@ impl Queue {
                 "Este download já está na lista. Retome ou remova o item existente.".into(),
             );
         }
-        if tasks.len() >= 300 {
-            return Err("Remova itens da lista antes de adicionar outros.".into());
-        }
         fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
         let mut media = Media::new(id, request);
         media.destination = folder;
+        if !item.title.is_empty() {
+            media.title = item.title.chars().take(300).collect();
+            if let Some((_, id)) = media.request.url.split_once("?v=") {
+                media.thumbnail = Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"));
+            }
+        }
         if let Some(meta) = self.preview.metadata(&media.request.url) {
             media.title = meta.title;
             media.thumbnail = meta.thumbnail;
@@ -137,12 +203,6 @@ impl Queue {
             running: None,
             removed: false,
         });
-        if let Err(e) = self.save(&tasks) {
-            let _ = fs::remove_dir(tasks.pop().unwrap().work);
-            return Err(e);
-        }
-        drop(tasks);
-        self.pump();
         Ok(id)
     }
     pub fn shutdown(&self) {

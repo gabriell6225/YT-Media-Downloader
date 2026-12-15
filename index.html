@@ -40,6 +40,7 @@
               <i data-icon="Clipboard"></i><span>Colar</span>
             </button>
           </div>
+          <button id="bulk" type="button" title="Colar vários links ou importar .txt"><i data-icon="ListChecks"></i>Em lote</button>
           <button class="primary"><i data-icon="Plus"></i>Novo download</button>
         </form>
         <section id="toolbar" aria-label="Filtrar downloads">
@@ -333,7 +334,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.4.0 · Candidata</h4>
+              <h4>Versão 0.5.0 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.
@@ -357,6 +358,52 @@
       <div class="actions">
         <button id="stay">Continuar editando</button
         ><button class="primary" id="leave">Descartar</button>
+      </div>
+    </dialog>
+    <dialog id="batch" aria-labelledby="batchHeading">
+      <div class="heading">
+        <h2 id="batchHeading">Download em lote</h2>
+        <button id="batchClose" title="Fechar"><i data-icon="X"></i></button>
+      </div>
+      <div id="batchSource">
+        <label for="links">Links do YouTube e do YouTube Music</label>
+        <textarea id="links" placeholder="Cole vídeos ou playlists, um link por linha" spellcheck="false"></textarea>
+        <div class="batchLine">
+          <button id="fileOpen"><i data-icon="FolderOpen"></i>Importar .txt</button>
+          <input type="file" id="textFile" accept=".txt,text/plain" hidden />
+          <small>Texto em UTF-8 · até 1 MiB</small>
+        </div>
+      </div>
+      <div id="batchReview" hidden>
+        <div id="batchIntro">
+          <strong id="batchName"></strong>
+          <small id="batchNotice"></small>
+        </div>
+        <div id="batchPresets" class="batchLine">
+          <label>Formato<select id="groupFormat"></select></label>
+          <label><span id="groupLabel">Resolução máxima</span><select id="groupQuality"></select></label>
+          <button id="applyGroup">Aplicar aos marcados</button>
+        </div>
+        <div class="batchLine" id="batchTools">
+          <label><input type="checkbox" id="markAll" />Todos</label>
+          <span id="batchCount" aria-live="polite"></span>
+          <small>Altere o formato e a qualidade em cada linha</small>
+        </div>
+        <div id="batchRows"></div>
+        <div id="batchPages" class="batchLine" hidden>
+          <button id="prevPage">Anterior</button><small id="pageNumber"></small><button id="nextPage">Próxima</button>
+        </div>
+        <div id="batchDest" class="batchLine">
+          <button id="batchFolder" title="Escolher uma pasta para o lote"><i data-icon="FolderOpen"></i><span></span></button>
+          <label>KiB/s por download<input id="batchLimit" type="number" min="1" max="1048576" step="1" placeholder="Sem limite" /></label>
+        </div>
+      </div>
+      <p id="batchMessage" role="status" hidden></p>
+      <div class="actions">
+        <button id="backToLinks" hidden>Editar links</button>
+        <button id="batchCancel">Cancelar</button>
+        <button class="primary" id="inspectBatch">Analisar links</button>
+        <button class="primary" id="startBatch" hidden>Baixar selecionados</button>
       </div>
     </dialog>
     <div id="toast" role="status" hidden></div>
