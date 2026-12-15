@@ -1,5 +1,6 @@
 import "@fontsource-variable/inter";
 import "./style.css";
+import { diagnostics } from "./diagnostics";
 import { queueView } from "./windowed";
 import "./dialogs.css";
 import { needsBatch } from "./batch-model";
@@ -167,7 +168,7 @@ function metrics(m: Media) {
   const detail = paused
     ? icon(CirclePause) + "Pausado"
     : loading
-      ? m.phase
+      ? escapeText(m.phase)
       : icon(ArrowDown) + speed(m.speed);
   return `<div class="track"><div style="width:${m.percent}%"></div></div>
     <div class="metrics">
@@ -251,7 +252,9 @@ function render() {
     visible,
     `<div class="empty">${icon(query.value ? Search : Download)}${query.value ? "Nenhum resultado encontrado" : queue.length ? "Nenhum download nesta lista" : "Cole um link para começar"}</div>`,
   );
-  const count = active.filter((m) => m.phase !== "Na fila").length;
+  const count = active.filter(
+    (m) => m.transferring ?? m.phase !== "Na fila",
+  ).length;
   update(
     $("#status"),
     `<span class="light ${count ? "on" : ""}"></span>${count === 1 ? "1 download ativo" : count + " downloads ativos"}<span class="divider"></span>${icon(ArrowDown)}${speed(active.reduce((sum, m) => sum + m.speed, 0))}${preferences.bandwidth ? '<span class="divider"></span><span class="ceiling">Limite global · ' + globalRate() + "</span>" : ""}`,
@@ -263,6 +266,11 @@ async function refresh() {
   const next = await invoke<Media[]>("list_downloads");
   if (version !== revision) return;
   queue = next;
+  if (info.open && selected) {
+    const latest = queue.find((m) => m.id === selected.id);
+    if (latest) showDetails(latest);
+    else info.close();
+  }
   if (selected) selected = queue.find((m) => m.id === selected.id) ?? selected;
   render();
 }
@@ -392,8 +400,23 @@ $("#remove").onclick = () => {
 };
 const info = $<HTMLDialogElement>("#info");
 $("#info button").onclick = () => info.close();
-$("#details").onclick = () => {
-  const m = selected;
+const copyTiming = $<HTMLButtonElement>("#copyTiming");
+copyTiming.onclick = async () => {
+  const text = $("#measurements").textContent;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    copyTiming.textContent = "Diagnóstico copiado";
+  } catch {
+    copyTiming.textContent = "Selecione as medições acima e use Ctrl+C";
+  }
+};
+function showDetails(m: Media) {
+  const report = diagnostics(m);
+  $("#performance").hidden = !report;
+  if ($("#measurements").textContent !== report)
+    $("#measurements").textContent = report;
+
   $("#description").textContent = [
     m.title,
     m.url || m.channel,
@@ -408,12 +431,13 @@ $("#details").onclick = () => {
           .join(" · ")
       : null,
     m.error,
-    !m.private && m.first_progress_ms != null
+    m.state === "active" ? m.phase : null,
+    !m.timing && !m.private && m.first_progress_ms != null
       ? "Do início da tarefa ao primeiro progresso · " +
         m.first_progress_ms +
         " ms"
       : null,
-    !m.private && m.first_progress_ms != null
+    !m.timing && !m.private && m.first_progress_ms != null
       ? m.cache_hit
         ? "Análise reutilizada"
         : "Análise feita ao iniciar"
@@ -426,6 +450,10 @@ $("#details").onclick = () => {
   ]
     .filter(Boolean)
     .join("\n");
+}
+$("#details").onclick = () => {
+  copyTiming.textContent = "Copiar diagnóstico sem dados pessoais";
+  showDetails(selected);
   info.showModal();
 };
 

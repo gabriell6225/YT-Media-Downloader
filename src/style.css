@@ -1042,3 +1042,25 @@ dialog:has(#options) {
     --card-height: 124px;
   }
 }
+
+#info {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+#measurements {
+  user-select: text;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.8;
+  background: #13131c;
+  border-radius: 8px;
+  color: #cbc7df;
+  padding: 12px;
+}
+#copyTiming {
+  width: 100%;
+  height: 42px;
+  margin-top: 12px;
+  font-size: 13px;
+}

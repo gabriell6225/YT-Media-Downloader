@@ -6,6 +6,20 @@ export interface Media {
   priority: boolean;
   first_progress_ms?: number | null;
   cache_hit?: boolean;
+  transferring?: boolean;
+  timing?: {
+    lookup_ms: number | null;
+    cache_age_ms: number | null;
+    ready_ms: number | null;
+    waiting_ms: number | null;
+    slot_ms: number | null;
+    spawn_ms: number | null;
+    metadata_ms: number | null;
+    priority_progress_ms: number | null;
+    retry: boolean;
+    parallel: number;
+    bytes_per_second: number;
+  } | null;
   metadata: boolean;
   destination: string;
   title: string;

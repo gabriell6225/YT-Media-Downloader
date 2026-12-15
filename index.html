@@ -226,6 +226,10 @@
         <button title="Fechar"><i data-icon="X"></i></button>
       </div>
       <div id="description"></div>
+      <div id="performance" hidden>
+        <pre id="measurements"></pre>
+        <button id="copyTiming" type="button" class="primary">Copiar diagnóstico sem dados pessoais</button>
+      </div>
     </dialog>
 
     <dialog id="prefs" aria-labelledby="settingsTitle">
@@ -412,7 +416,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.6.5 · Candidata</h4>
+              <h4>Versão 0.7.0 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.

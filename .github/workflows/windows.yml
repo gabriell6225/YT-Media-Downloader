@@ -1,7 +1,7 @@
 name: Windows x64 candidate
 on:
   push:
-    branches: [main, candidate/v0.6.5]
+    branches: [main, candidate/v0.7.0]
   workflow_dispatch:
 
 permissions:
@@ -46,6 +46,9 @@ jobs:
       - name: Verify pinned tools, PE architecture and versions
         id: tools
         run: ./packaging/prepare-tools.ps1 | Tee-Object artifacts/tools.log
+      - name: Measure yt-dlp startup without media traffic
+        id: startup
+        run: ./packaging/measure-startup.ps1 | Tee-Object artifacts/startup.log
       - name: Rust format
         id: fmt
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
@@ -76,11 +79,11 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
           $report = "artifacts/report.md"
-          Copy-Item HOMOLOGACAO.md artifacts/
-          "# v0.6.5 - Windows x64 - candidata a homologação manual" | Set-Content $report
+          Copy-Item HOMOLOGACAO.md,PROMPT-DESEMPENHO.md artifacts/
+          "# v0.7.0 - Windows x64 - candidata a homologação manual" | Set-Content $report
           "Commit $env:GITHUB_SHA - $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" | Add-Content $report
           $results = $env:OUTCOMES | ConvertFrom-Json -AsHashtable
-          foreach ($id in 'host','frontend','tools','fmt','check','lint','tests','build','install','external') {
+          foreach ($id in 'host','frontend','tools','startup','fmt','check','lint','tests','build','install','external') {
             $status = switch ($results[$id].outcome) {
               'success' {'APROVADO'}
               'failure' {'REPROVADO'}
@@ -93,14 +96,14 @@ jobs:
           foreach ($file in Get-ChildItem artifacts/*.log) {
             $text = (Get-Content $file.FullName -Raw) -replace [regex]::Escape($env:GITHUB_WORKSPACE),'[project]' -replace [regex]::Escape($env:USERPROFILE),'[profile]' -replace [regex]::Escape($env:RUNNER_TEMP),'[temp]'
             $text -replace '(?i)(https?://[^ /?]+/[^ ?\s]+)\?\S+','$1?[redacted]' | Set-Content $file.FullName
-            $text -split "`n" | Where-Object { $_ -match '^(test .* \.\.\.|test result:|Version |Queued priority acquired slot|Installer |MP[34]:|WEBM:)' } | ForEach-Object { "- $_" | Add-Content $report }
+            $text -split "`n" | Where-Object { $_ -match '^(test .* \.\.\.|test result:|Version |Startup |Queued priority acquired slot|Installer |MP[34]:|WEBM:)' } | ForEach-Object { "- $_" | Add-Content $report }
           }
           Get-Content $report | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Upload candidate or diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: YT-Media-Downloader-0.6.5-candidate-windows-x64
+          name: YT-Media-Downloader-0.7.0-candidate-windows-x64
           path: artifacts/
           if-no-files-found: error
           retention-days: 14

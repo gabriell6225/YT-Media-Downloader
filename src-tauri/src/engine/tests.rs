@@ -763,17 +763,7 @@ fn priority_under_global_limit_with_50_tasks() {
         s.bandwidth = 125000;
         s.parallel = 4;
     }
-    let items = (0..50)
-        .map(|i| {
-            let mut r = request();
-            r.url = format!("https://youtu.be/{i:011}");
-            r.private = i == 4;
-            BatchItem {
-                request: r,
-                title: format!("Mídia {i}"),
-            }
-        })
-        .collect();
+    let items = batch50();
     let ids = q.add_batch(items, false).unwrap();
     let running = || {
         q.tasks
@@ -785,13 +775,6 @@ fn priority_under_global_limit_with_50_tasks() {
     };
     let initial = running();
     assert_eq!(initial.len(), 4);
-    assert_eq!(
-        q.upcoming(),
-        [
-            "https://www.youtube.com/watch?v=00000000005",
-            "https://www.youtube.com/watch?v=00000000006"
-        ]
-    );
     assert_eq!(q.governor.allocation(), (125000, None));
     // Simulate a slow write. Priority must not wait on the writer or start a fifth worker.
     let hold = q.disk.lock().unwrap();
@@ -853,5 +836,122 @@ fn prepared_entry_supplies_download_and_diagnostics() {
     let m = q.list().remove(0);
     assert_eq!(m.state, Status::Done, "{:?}", m.error);
     assert!(m.cache_hit && m.first_progress_ms.is_some());
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+fn batch50() -> Vec<BatchItem> {
+    (0..50)
+        .map(|i| {
+            let mut r = request();
+            r.url = format!("https://youtu.be/{i:011}");
+            r.private = i == 4;
+            BatchItem {
+                request: r,
+                title: format!("Mídia {i}"),
+            }
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn unlimited_priority_waits_for_ready_without_losing_a_slot() {
+    let mut q = fixture(true);
+    fs::write(q.folder.join("throttle"), "").unwrap();
+    q.settings.lock().unwrap().parallel = 4;
+    let data = fs::read(q.folder.join("fixture.json")).unwrap();
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = calls.clone();
+    let release = Arc::new(AtomicBool::new(false));
+    let signal = release.clone();
+    q.lookup = Some(Arc::new(move |probe, url| {
+        seen.lock().unwrap().push(url.to_string());
+        if url.ends_with("049") {
+            wait_until(|| signal.load(Ordering::Acquire));
+        }
+        probe.cache_fixture(url.to_string(), data.clone());
+        Ok(())
+    }));
+    let ids = q.add_batch(batch50(), false).unwrap();
+    wait_until(|| q.list().iter().filter(|m| m.phase == "Preparado").count() == 6);
+    let workers = || {
+        q.tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t.worker.as_ref().map(|w| w.id()))
+            .collect::<Vec<_>>()
+    };
+    let original = workers();
+    assert_eq!(original.len(), 4);
+    assert_eq!(calls.lock().unwrap().len(), 6);
+    assert!(!calls.lock().unwrap().iter().any(|s| s.ends_with("004")));
+    let id = ids[49];
+    let start = Instant::now();
+    q.control(Some(id), Action::Prioritize).unwrap();
+    wait_until(|| calls.lock().unwrap().iter().any(|s| s.ends_with("049")));
+    thread::sleep(Duration::from_millis(350));
+    assert_eq!(original, workers());
+    assert_eq!(q.list()[0].phase, "Consultando YouTube");
+    assert_eq!(q.governor.allocation(), (0, Some(id)));
+    release.store(true, Ordering::Release);
+    wait_until(|| {
+        assert!(workers().len() <= 4);
+        let m = q.list().remove(0);
+        assert_eq!(m.id, id, "{:?}", m.error);
+        m.first_progress_ms.is_some()
+    });
+    let m = q.list().remove(0);
+    assert!(m.cache_hit);
+    let timing = m.timing.unwrap();
+    assert!(timing.ready_ms.unwrap() >= 350);
+    assert!(timing.slot_ms.unwrap() >= timing.ready_ms.unwrap());
+    assert!(timing.metadata_ms.unwrap() <= m.first_progress_ms.unwrap());
+    assert!(timing.priority_progress_ms.unwrap() >= timing.slot_ms.unwrap());
+    assert_eq!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.ends_with("049"))
+            .count(),
+        1
+    );
+    println!("Unlimited priority: slot={} ms, metadata={} ms, worker to progress={} ms, priority to progress={} ms (includes artificial 350 ms gate), observed={:?}", timing.slot_ms.unwrap(), timing.metadata_ms.unwrap(), m.first_progress_ms.unwrap(), timing.priority_progress_ms.unwrap(),start.elapsed());
+    q.shutdown();
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn priority_shares_inflight_lookup_and_preserves_download_on_failure() {
+    let mut q = fixture(true);
+    fs::write(q.folder.join("throttle"), "").unwrap();
+    q.settings.lock().unwrap().parallel = 1;
+    let calls = Arc::new(AtomicU64::new(0));
+    let seen = calls.clone();
+    let gate = Arc::new(AtomicBool::new(false));
+    let release = gate.clone();
+    q.lookup = Some(Arc::new(move |_, _| {
+        seen.fetch_add(1, Ordering::Relaxed);
+        wait_until(|| release.load(Ordering::Acquire));
+        Err("Falha simulada".into())
+    }));
+    let ids = q.add_batch(batch50(), false).unwrap();
+    wait_until(|| calls.load(Ordering::Relaxed) == 1);
+    let active = || q.tasks.lock().unwrap()[0].worker.as_ref().unwrap().id();
+    let worker = active();
+    q.control(Some(ids[1]), Action::Prioritize).unwrap();
+    assert_eq!(worker, active());
+    gate.store(true, Ordering::Release);
+    wait_until(|| {
+        q.list()
+            .iter()
+            .any(|m| m.id == ids[1] && m.state == Status::Error)
+    });
+    assert_eq!(worker, active());
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert!(!q.list().iter().any(|m| m.priority));
+    q.shutdown();
     fs::remove_dir_all(q.folder).unwrap();
 }

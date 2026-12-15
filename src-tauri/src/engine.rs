@@ -15,7 +15,7 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Deserialize, Clone, Copy)]
@@ -38,6 +38,12 @@ struct Task {
     worker: Option<thread::Thread>,
     #[serde(skip)]
     removed: bool,
+    #[serde(skip)]
+    held: bool,
+    #[serde(skip)]
+    attempts: u8,
+    #[serde(skip)]
+    promoted: Option<Instant>,
 }
 
 #[derive(Deserialize)]
@@ -59,8 +65,9 @@ pub struct Queue {
     store: Option<PathBuf>,
     pub(crate) preview: Arc<crate::preview::Probe>,
     prepared: Arc<crate::preview::Probe>,
-    #[cfg(windows)]
-    preparing: Arc<Mutex<Option<String>>>,
+    preparing: Arc<Mutex<prepare::Pool>>,
+    #[cfg(test)]
+    lookup: Option<prepare::Lookup>,
     tasks: Arc<Mutex<Vec<Task>>>,
     // Serialize durable changes, but never wait for the disk while holding the task lock.
     disk: Arc<Mutex<()>>,
@@ -82,8 +89,9 @@ impl Queue {
             store: None,
             preview: Default::default(),
             prepared: Default::default(),
-            #[cfg(windows)]
             preparing: Default::default(),
+            #[cfg(test)]
+            lookup: None,
             tasks: Default::default(),
             disk: Default::default(),
             save_pending: Default::default(),
@@ -98,7 +106,17 @@ impl Queue {
             .iter()
             .rev()
             .filter(|t| !t.removed)
-            .map(|t| t.media.clone())
+            .map(|t| {
+                let mut m = t.media.clone();
+                if let (Some(promoted), Some(timing)) = (t.promoted, m.timing.as_mut()) {
+                    if m.priority && m.state == Status::Active {
+                        timing.waiting_ms = Some(promoted.elapsed().as_millis() as u64);
+                    }
+                }
+                m.transferring =
+                    t.running.is_some() && m.state == Status::Active && m.phase != "Na fila";
+                m
+            })
             .collect();
         media.sort_by_key(|m| !m.priority);
         media
@@ -234,16 +252,16 @@ impl Queue {
             running: None,
             worker: None,
             removed: false,
+            held: false,
+            attempts: 0,
+            promoted: None,
         });
         Ok(id)
     }
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::Release);
-        #[cfg(windows)]
-        {
-            self.preview.cancel();
-            self.prepared.cancel();
-        }
+        self.preview.stop();
+        self.preparing.lock().unwrap().stop();
         let _ = self.control(None, Action::Pause);
         for _ in 0..80 {
             if !self
@@ -300,6 +318,14 @@ impl Queue {
             let enable = !chosen.media.priority;
             for t in tasks.iter_mut() {
                 t.media.priority = enable && Some(t.media.id) == id;
+                if t.running.is_none() {
+                    t.promoted = (t.media.priority && !t.media.request.private).then(Instant::now);
+                    if t.media.priority && !t.media.request.private {
+                        t.media.timing = None;
+                        t.media.first_progress_ms = None;
+                        t.media.cache_hit = false;
+                    }
+                }
             }
             drop(tasks);
             self.pump();
@@ -340,6 +366,7 @@ impl Queue {
             let m = &mut task.media;
             match action {
                 Action::Pause if m.state == Status::Active => {
+                    task.promoted = None;
                     m.state = Status::Paused;
                     m.priority = false;
                     m.speed = 0.;
@@ -347,6 +374,8 @@ impl Queue {
                 Action::Resume
                     if m.state == Status::Paused || (id.is_some() && m.state == Status::Error) =>
                 {
+                    task.attempts = 0;
+                    task.promoted = None;
                     m.state = Status::Active;
                     m.phase = "Na fila".into();
                     m.error = None;
@@ -382,15 +411,31 @@ impl Queue {
         }
         let settings = self.settings.lock().unwrap().clone();
         let mut tasks = self.tasks.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
+        let running = tasks.iter().filter(|t| t.running.is_some()).count();
+        let free = settings.parallel.saturating_sub(running);
+        self.prepare(&mut tasks, settings.parallel, free);
+        for t in tasks
+            .iter_mut()
+            .filter(|t| t.promoted.is_some() && t.media.priority)
+        {
+            let timing = t.media.timing.get_or_insert_default();
+            timing.parallel = settings.parallel;
+            timing.bytes_per_second = settings.bandwidth;
+            if !t.held && timing.ready_ms.is_none() {
+                timing.ready_ms = t.promoted.map(|t| t.elapsed().as_millis() as u64);
+            }
+        }
         let priority = tasks
             .iter()
             .find(|t| !t.removed && t.media.priority && t.media.state == Status::Active)
             .map(|t| t.media.id);
         self.governor.configure(settings.bandwidth, priority);
-        let running = tasks.iter().filter(|t| t.running.is_some()).count();
         let needs_slot = tasks
             .iter()
-            .any(|t| Some(t.media.id) == priority && t.running.is_none());
+            .any(|t| Some(t.media.id) == priority && t.running.is_none() && !t.held);
         let mut excess = (running + usize::from(needs_slot)).saturating_sub(settings.parallel);
         // An exiting writer still owns its slot. Do not interrupt a final remux.
         excess = excess.saturating_sub(
@@ -430,16 +475,34 @@ impl Queue {
             .filter(|t| !t.removed && t.running.is_none() && t.media.state == Status::Active)
             .collect();
         waiting.sort_by_key(|t| !t.media.priority);
-        for task in waiting
-            .into_iter()
-            .take(settings.parallel.saturating_sub(running))
-        {
+        for task in waiting.into_iter().take(free).filter(|t| !t.held) {
             let queue = self.clone();
             let cancel = Arc::new(AtomicBool::new(false));
             task.running = Some(cancel.clone());
-            task.media.phase = "Analisando link".into();
+            let info = self.cached_source(&task.media);
+            let promoted = task.promoted.take();
+            task.media.phase = if info.is_some() {
+                "Iniciando yt-dlp"
+            } else {
+                "Analisando link"
+            }
+            .into();
+            task.media.timing = (!task.media.request.private).then(|| crate::media::Timing {
+                ready_ms: task
+                    .media
+                    .timing
+                    .as_ref()
+                    .and_then(|t| t.ready_ms)
+                    .filter(|_| promoted.is_some()),
+                slot_ms: promoted.map(|t| t.elapsed().as_millis() as u64),
+                lookup_ms: info.as_ref().map(|s| s.lookup_ms),
+                cache_age_ms: info.as_ref().map(|s| s.age_ms),
+                parallel: settings.parallel,
+                bytes_per_second: settings.bandwidth,
+                ..Default::default()
+            });
             task.media.first_progress_ms = None;
-            task.media.cache_hit = false;
+            task.media.cache_hit = !task.media.request.private && info.is_some();
             task.media.eta = None;
             task.media.received = 0.;
             task.media.mb = 0.;
@@ -449,7 +512,44 @@ impl Queue {
             let m = task.media.clone();
             let work = task.work.clone();
             let worker = thread::spawn(move || {
-                let result = queue.run(&m, &work, &cancel);
+                let started = Instant::now();
+                let mut result = queue.run(&m, &work, &cancel, info, started, promoted);
+                if result.as_ref().is_err_and(|e| {
+                    [
+                        "HTTP Error 403",
+                        "HTTP Error 410",
+                        "Requested format is not available",
+                    ]
+                    .iter()
+                    .any(|msg| e.contains(msg))
+                }) && !cancel.load(Ordering::Acquire)
+                {
+                    let retry = {
+                        let mut tasks = queue.tasks.lock().unwrap();
+                        tasks
+                            .iter_mut()
+                            .find(|t| t.media.id == m.id)
+                            .is_some_and(|t| {
+                                if !t.media.cache_hit
+                                    || t.media.received > 0.
+                                    || t.media.completed > 0
+                                {
+                                    return false;
+                                }
+                                t.media.phase = "Renovando análise".into();
+                                if let Some(timing) = &mut t.media.timing {
+                                    timing.retry = true;
+                                    timing.metadata_ms = None;
+                                }
+                                true
+                            })
+                    };
+                    if retry {
+                        queue.preview.invalidate(&m.request.url);
+                        queue.prepared.invalidate(&m.request.url);
+                        result = queue.run(&m, &work, &cancel, None, started, promoted);
+                    }
+                }
                 let mut cleanup = false;
                 let mut tasks = queue.tasks.lock().unwrap();
                 if let Some(t) = tasks.iter_mut().find(|t| t.media.id == m.id) {
@@ -486,14 +586,19 @@ impl Queue {
             });
             task.worker = Some(worker.thread().clone());
         }
-        drop(tasks);
-        #[cfg(windows)]
-        self.prepare_next();
     }
-    fn run(&self, m: &Media, work: &std::path::Path, cancel: &AtomicBool) -> Result<(), String> {
-        let started = std::time::Instant::now();
-        let info = self.cached_source(m);
-        let reused = info.is_some();
+    fn run(
+        &self,
+        m: &Media,
+        work: &std::path::Path,
+        cancel: &AtomicBool,
+        info: Option<crate::preview::Source>,
+        started: Instant,
+        promoted: Option<Instant>,
+    ) -> Result<(), String> {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Cancelado.".into());
+        }
         let relay = self
             .governor
             .listen(m.id)
@@ -528,11 +633,22 @@ impl Queue {
             let _ = child.wait();
             format!("Falha ao controlar o processo: {e}")
         })?);
+        let spawn_ms = started.elapsed().as_millis() as u64;
+        if let Some(timing) = self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|t| t.media.id == m.id)
+            .and_then(|t| t.media.timing.as_mut())
+        {
+            timing.spawn_ms = Some(spawn_ms);
+        }
         if let Some(data) = info {
             use std::io::Write;
             let mut stdin = child.stdin.take().unwrap();
             thread::spawn(move || {
-                let _ = stdin.write_all(&data);
+                let _ = stdin.write_all(&data.raw);
             });
         }
         let stderr = child.stderr.take().unwrap();
@@ -557,14 +673,21 @@ impl Queue {
                             .as_ref()
                             .is_some_and(|flag| !flag.load(Ordering::Acquire))
                     {
-                        if !t.media.request.private
-                            && line.starts_with('D')
-                            && t.media.first_progress_ms.is_none()
-                        {
-                            t.media.first_progress_ms = Some(started.elapsed().as_millis() as u64);
-                            t.media.cache_hit = reused;
+                        t.media.update(&line);
+                        if let Some(timing) = &mut t.media.timing {
+                            if line.starts_with('M') && timing.metadata_ms.is_none() {
+                                timing.metadata_ms = Some(started.elapsed().as_millis() as u64);
+                            }
+                            if line.starts_with('D')
+                                && t.media.received > 0.
+                                && t.media.first_progress_ms.is_none()
+                            {
+                                t.media.first_progress_ms =
+                                    Some(started.elapsed().as_millis() as u64);
+                                timing.priority_progress_ms =
+                                    promoted.map(|t| t.elapsed().as_millis() as u64);
+                            }
                         }
-                        t.media.update(&line)
                     }
                 }
             }

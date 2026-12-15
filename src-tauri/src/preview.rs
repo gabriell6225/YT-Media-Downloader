@@ -75,7 +75,37 @@ impl Preview {
         })
     }
 }
+#[derive(Clone)]
+pub struct Source {
+    pub raw: Arc<Vec<u8>>,
+    pub age_ms: u64,
+    pub lookup_ms: u64,
+    pub refresh: bool,
+}
+
+// Prefer an early refresh to handing expired signed URLs to the downloader.
+// For sources without an explicit expiry keep the conservative two-minute TTL.
+fn lifetime(data: &[u8], now: u64) -> Duration {
+    let expiry = serde_json::from_slice::<Value>(data).ok().and_then(|v| {
+        v["formats"]
+            .as_array()?
+            .iter()
+            .filter_map(|f| {
+                let u = url::Url::parse(f["url"].as_str()?).ok()?;
+                u.query_pairs()
+                    .find(|(k, _)| k == "expire")?
+                    .1
+                    .parse::<u64>()
+                    .ok()
+            })
+            .min()
+    });
+    Duration::from_secs(expiry.map_or(120, |t| t.saturating_sub(now + 60).min(900)))
+}
+
 struct Recent {
+    ttl: Duration,
+    lookup_ms: u64,
     url: String,
     when: Instant,
     raw: Arc<Vec<u8>>,
@@ -83,6 +113,8 @@ struct Recent {
 }
 #[derive(Default)]
 pub struct Probe {
+    #[cfg(windows)]
+    stopped: std::sync::atomic::AtomicBool,
     recent: Mutex<std::collections::VecDeque<Recent>>,
     #[cfg(windows)]
     generation: std::sync::atomic::AtomicU64,
@@ -95,26 +127,64 @@ impl Probe {
             .lock()
             .unwrap()
             .iter()
-            .find(|r| r.url == url && r.when.elapsed() < Duration::from_secs(120))
+            .find(|r| r.url == url && r.when.elapsed() < r.ttl)
             .map(read)
     }
-    pub fn cached(&self, url: &str) -> Option<Arc<Vec<u8>>> {
+    pub fn cached(&self, url: &str) -> Option<Source> {
         if url.contains("/playlist?") {
             return None;
         }
-        self.find(url, |r| r.raw.clone())
+        self.find(url, |r| Source {
+            raw: r.raw.clone(),
+            age_ms: r.when.elapsed().as_millis() as u64,
+            lookup_ms: r.lookup_ms,
+            refresh: r.ttl.saturating_sub(r.when.elapsed()) <= Duration::from_secs(25),
+        })
     }
     pub fn metadata(&self, url: &str) -> Option<Preview> {
         self.find(url, |r| r.preview.clone())
     }
     // Raw extractor JSON can contain temporary signed URLs. Keep it only in memory.
     fn remember(&self, entry: Recent) {
+        self.insert(entry, 6);
+    }
+    fn insert(&self, entry: Recent, count: usize) {
         const MAX_BYTES: usize = 24 * 1024 * 1024;
         let mut recent = self.recent.lock().unwrap();
-        recent.retain(|r| r.url != entry.url && r.when.elapsed() < Duration::from_secs(120));
+        recent.retain(|r| r.url != entry.url && r.when.elapsed() < r.ttl);
+        if entry.raw.len() > MAX_BYTES || entry.ttl.is_zero() {
+            return;
+        }
         recent.push_front(entry);
-        while recent.len() > 6 || recent.iter().map(|r| r.raw.len()).sum::<usize>() > MAX_BYTES {
+        while recent.len() > count || recent.iter().map(|r| r.raw.len()).sum::<usize>() > MAX_BYTES
+        {
             recent.pop_back();
+        }
+    }
+    pub fn invalidate(&self, url: &str) {
+        self.recent.lock().unwrap().retain(|r| r.url != url);
+    }
+    pub fn adopt(&self, worker: &Probe) -> bool {
+        let Some(mut entry) = worker.recent.lock().unwrap().pop_front() else {
+            return false;
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        entry.ttl = lifetime(&entry.raw, now);
+        if entry.ttl.is_zero() {
+            return false;
+        }
+        self.insert(entry, 10);
+        true
+    }
+    pub fn stop(&self) {
+        #[cfg(windows)]
+        {
+            self.stopped
+                .store(true, std::sync::atomic::Ordering::Release);
+            self.cancel();
         }
     }
     #[cfg(test)]
@@ -122,6 +192,8 @@ impl Probe {
         let preview = Preview::parse(&data, false).unwrap();
         self.remember(Recent {
             url,
+            ttl: Duration::from_secs(120),
+            lookup_ms: 0,
             when: Instant::now(),
             raw: Arc::new(data),
             preview,
@@ -143,8 +215,12 @@ impl Probe {
         use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
         let url = crate::media::youtube(link).ok_or("Informe um link válido do YouTube.")?;
+        let started = Instant::now();
         let token = {
             let mut job = self.job.lock().unwrap();
+            if self.stopped.load(Ordering::Acquire) {
+                return Err("Análise cancelada.".into());
+            }
             let token = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
             job.take();
             token
@@ -155,6 +231,7 @@ impl Probe {
         let playlist = url.contains("/playlist?");
         let mut cmd = Command::new(tools.join("yt-dlp.exe"));
         cmd.current_dir(tools)
+            .env("DENO_NO_UPDATE_CHECK", "1")
             .creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW)
             .args([
                 "--ignore-config",
@@ -224,6 +301,8 @@ impl Probe {
         let preview = Preview::parse(&output.stdout, playlist)?;
         self.remember(Recent {
             url,
+            ttl: Duration::from_secs(120),
+            lookup_ms: started.elapsed().as_millis() as u64,
             when: Instant::now(),
             raw: Arc::new(output.stdout),
             preview: preview.clone(),
@@ -256,5 +335,25 @@ mod cache_tests {
         p.recent.lock().unwrap().front_mut().unwrap().when -= Duration::from_secs(121);
         assert!(p.cached("6").is_none());
         assert!(p.cached("5").is_some());
+    }
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::*;
+    #[test]
+    fn signed_links_respect_earliest_expiry_and_refresh_margin() {
+        let data=br#"{"formats":[{"url":"https://example.org/a?expire=7000"},{"url":"https://example.org/b?expire=1100"}]}"#;
+        assert_eq!(lifetime(data, 1000), Duration::from_secs(40));
+        assert_eq!(lifetime(data, 1030), Duration::from_secs(10));
+        assert!(lifetime(data, 1060).is_zero());
+        assert_eq!(lifetime(data, 0), Duration::from_secs(900));
+        assert_eq!(lifetime(b"{}", 1000), Duration::from_secs(120));
+        let p = Probe::default();
+        p.cache_fixture("a".into(), b"{}".to_vec());
+        p.recent.lock().unwrap().front_mut().unwrap().when -= Duration::from_secs(100);
+        assert!(p.cached("a").unwrap().refresh);
+        p.invalidate("a");
+        assert!(p.cached("a").is_none());
     }
 }

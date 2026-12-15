@@ -1,10 +1,20 @@
-# Homologação manual da v0.6.5 no Windows x64
+# Homologação manual da v0.7.0 no Windows x64
 
 Registre a versão do Windows, a escala de tela e o resultado de cada item. Use mídia autorizada. Para falhas, inclua passos, resultado esperado e observado, captura e mensagem de Detalhes. Oculte dados pessoais.
 
-## Prioridade e tempo de início na v0.6.5
+## Prioridade e tempo de início na v0.7.0
 
-- [ ] Antes de atualizar a v0.6.0, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
+- [ ] Antes de atualizar a v0.6.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
+- [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.
+- [ ] **Cenário A.** Priorize um vídeo distante com o estado “Na fila”. Cronometre do clique ao primeiro progresso. Durante “Consultando YouTube”, verifique se os quatro continuam. Quando ficar pronto, confira a troca de uma vaga e a preservação dos parciais.
+- [ ] **Cenário B.** Repita com outro vídeo marcado “Preparado”. Compare os tempos. Priorize também um que já está em consulta. Confira se o app continua respondendo ao trocar a prioridade.
+- [ ] **Cenários C e D.** Repita A com 1 Mbps. Depois, com a fila livre e sem limite, inicie um download individual. Use destinos sem cópias anteriores.
+- [ ] Em cada teste, abra ⋮ → Detalhes depois de começar a receber a mídia e pressione **Copiar diagnóstico sem dados pessoais**. Cole no Bloco de Notas com a letra do cenário. Confira que não há títulos, URLs ou caminhos. Guarde também o tempo do cronômetro. Se possível, faça três repetições de cada cenário. Use o [prompt de análise](PROMPT-DESEMPENHO.md).
+- [ ] Com o modo incógnito, confirme que não aparece o botão de cópia. Pause ou remova um item em consulta e verifique que ele não inicia sozinho. Feche e reabra o app durante uma consulta.
+- [ ] Com um link indisponível longe do início da fila, verifique que uma análise prioritária com falha não interrompe os downloads saudáveis.
+
+## Regressão da fila
+
 - [ ] Configure 1 Mbps e quatro downloads simultâneos. Adicione 50 vídeos grandes autorizados. Aguarde quatro transferências com progresso e mantenha os demais na fila.
 - [ ] Priorize um dos quatro ativos. Confira o marcador e o topo da lista. Verifique que nenhum deles voltou para a análise. Role a lista, abra Detalhes e verifique se a janela continua respondendo.
 - [ ] Priorize um vídeo que ainda aguarda. Confira se um ativo comum volta à fila e o escolhido ocupa a vaga. A montagem final é protegida. Não deve haver cinco transferências de mídia simultâneas.
@@ -33,8 +43,8 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 
 ## Instalação e regressão
 
-- [ ] Na v0.6.0, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
-- [ ] Confira o SHA-256, instale a candidata por cima da v0.6.0 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
+- [ ] Na v0.6.5, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
+- [ ] Confira o SHA-256, instale a candidata por cima da v0.6.5 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
 - [ ] Confira as preferências importadas, o histórico e o item pausado. Retome e verifique o arquivo. A retomada parcial depende do servidor.
 - [ ] Em Configurações, alterne entre as cinco categorias. Teste Escape, continuar editando, cancelar, restaurar e salvar. Reabra o app para conferir a persistência.
 - [ ] Selecione duas pastas e limite global de 1 Mbps. Confira os destinos de áudio e vídeo. Altere a pasta de uma única tarefa e confira se a próxima mantém o padrão.

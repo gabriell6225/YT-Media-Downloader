@@ -250,8 +250,28 @@ pub enum Status {
     Error,
 }
 
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Timing {
+    pub lookup_ms: Option<u64>,
+    pub cache_age_ms: Option<u64>,
+    pub ready_ms: Option<u64>,
+    pub waiting_ms: Option<u64>,
+    pub slot_ms: Option<u64>,
+    pub spawn_ms: Option<u64>,
+    pub metadata_ms: Option<u64>,
+    pub priority_progress_ms: Option<u64>,
+    pub retry: bool,
+    pub parallel: usize,
+    pub bytes_per_second: u32,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Media {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<Timing>,
+    #[serde(default)]
+    pub transferring: bool,
     pub id: u64,
     #[serde(default)]
     pub priority: bool,
@@ -294,6 +314,8 @@ impl Media {
             title: title.into(),
             channel: "YouTube".into(),
             state: Status::Active,
+            timing: None,
+            transferring: false,
             priority: false,
             first_progress_ms: None,
             cache_hit: false,
@@ -353,7 +375,7 @@ impl Media {
                 .as_str()
                 .filter(|id| valid_id(id) && id.len() == 11)
                 .map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"));
-            self.phase = "Preparando".into();
+            self.phase = "Conectando à mídia".into();
             self.percent = 0.;
             self.mb = 0.;
             self.speed = 0.;
