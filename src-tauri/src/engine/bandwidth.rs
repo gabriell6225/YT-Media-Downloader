@@ -13,6 +13,56 @@ use std::{
     time::{Duration, Instant},
 };
 
+// One sample per attempt, limited to the first media tunnel observed
+// after before_dl. The observer never records addresses, headers or payloads.
+#[derive(Default)]
+struct Observation {
+    formats: Option<Instant>,
+    first: Option<Instant>,
+    sample: crate::media::Transport,
+}
+#[derive(Default, Clone)]
+pub(super) struct Trace(Option<Arc<Mutex<Observation>>>);
+impl Trace {
+    fn new(enabled: bool) -> Self {
+        Self(enabled.then(Default::default))
+    }
+    pub(super) fn formats(&self, now: Instant) {
+        if let Some(state) = &self.0 {
+            state.lock().unwrap().formats.get_or_insert(now);
+        }
+    }
+    fn begin(&self, host: &str) -> Self {
+        let Some(state) = &self.0 else {
+            return Self::default();
+        };
+        if host != "googlevideo.com" && !host.ends_with(".googlevideo.com") {
+            return Self::default();
+        }
+        let mut state = state.lock().unwrap();
+        let Some(formats) = state.formats else {
+            return Self::default();
+        };
+        state.sample.connections += 1;
+        if state.first.is_some() {
+            return Self::default();
+        }
+        let now = Instant::now();
+        state.first = Some(now);
+        state.sample.connect_after_ms = now.duration_since(formats).as_millis() as u64;
+        self.clone()
+    }
+    fn record(&self, update: impl FnOnce(&mut crate::media::Transport)) {
+        if let Some(state) = &self.0 {
+            update(&mut state.lock().unwrap().sample)
+        }
+    }
+    pub(super) fn snapshot(&self) -> Option<crate::media::Transport> {
+        let state = self.0.as_ref()?.lock().unwrap();
+        state.first.map(|_| state.sample.clone())
+    }
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Governor(Arc<Mutex<Budget>>);
 
@@ -100,12 +150,22 @@ impl Governor {
         reader: &mut impl Read,
         writer: &mut impl Write,
         stop: &AtomicBool,
+        trace: &Trace,
     ) -> io::Result<()> {
+        let mut first = trace.0.is_some();
         let mut buf = [0u8; 32768];
         while !stop.load(Ordering::Acquire) {
             let size = reader.read(&mut buf)?;
             if size == 0 {
                 break;
+            }
+            if first {
+                first = false;
+                if let Some(state) = &trace.0 {
+                    let mut state = state.lock().unwrap();
+                    state.sample.encrypted_after_ms =
+                        state.formats.map(|at| at.elapsed().as_millis() as u64);
+                }
             }
             let mut sent = 0;
             while sent < size && !stop.load(Ordering::Acquire) {
@@ -115,7 +175,9 @@ impl Governor {
                     .unwrap()
                     .allocate(id, size - sent, Instant::now());
                 if n == 0 {
+                    let sleep = Instant::now();
                     thread::sleep(Duration::from_millis(10));
+                    trace.record(|s| s.throttled_ms += sleep.elapsed().as_millis() as u64);
                     continue;
                 }
                 writer.write_all(&buf[sent..sent + n])?;
@@ -125,12 +187,14 @@ impl Governor {
         Ok(())
     }
 
-    pub(super) fn listen(&self, id: u64) -> io::Result<Relay> {
+    pub(super) fn listen(&self, id: u64, diagnostics: bool) -> io::Result<Relay> {
         let socket = TcpListener::bind(("127.0.0.1", 0))?;
         let address = socket.local_addr()?;
         let url = format!("http://{address}");
         let closed = Arc::new(AtomicBool::new(false));
         let stop = closed.clone();
+        let trace = Trace::new(diagnostics);
+        let observer = trace.clone();
         let governor = self.clone();
         thread::spawn(move || {
             while !stop.load(Ordering::Acquire) {
@@ -140,9 +204,10 @@ impl Governor {
                             break;
                         }
                         let shared = governor.clone();
+                        let stats = observer.clone();
                         let done = stop.clone();
                         thread::spawn(move || {
-                            let _ = tunnel(client, id, shared, done);
+                            let _ = tunnel(client, id, shared, done, stats);
                         });
                     }
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -151,6 +216,7 @@ impl Governor {
             }
         });
         Ok(Relay {
+            trace,
             url,
             closed,
             address,
@@ -159,6 +225,7 @@ impl Governor {
 }
 
 pub(super) struct Relay {
+    pub(super) trace: Trace,
     pub(super) url: String,
     address: std::net::SocketAddr,
     closed: Arc<AtomicBool>,
@@ -205,6 +272,7 @@ fn tunnel(
     id: u64,
     governor: Governor,
     stop: Arc<AtomicBool>,
+    observer: Trace,
 ) -> io::Result<()> {
     client.set_nonblocking(false)?;
     client.set_read_timeout(Some(Duration::from_secs(8)))?;
@@ -221,8 +289,12 @@ fn tunnel(
     let Some(host) = host else {
         return client.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n");
     };
-    let mut server = (host, 443)
-        .to_socket_addrs()?
+    let trace = observer.begin(host);
+    let resolving = Instant::now();
+    let addresses = (host, 443).to_socket_addrs();
+    trace.record(|s| s.dns_ms = Some(resolving.elapsed().as_millis() as u64));
+    let connecting = Instant::now();
+    let server = addresses?
         .filter(|a| match a.ip() {
             std::net::IpAddr::V4(v) => {
                 !v.is_loopback() && !v.is_private() && !v.is_link_local() && !v.is_unspecified()
@@ -235,8 +307,15 @@ fn tunnel(
                     && v.to_ipv4_mapped().is_none()
             }
         })
-        .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(6)).ok())
-        .ok_or_else(|| io::Error::other("Conexão HTTPS indisponível"))?;
+        .find_map(|a| {
+            if stop.load(Ordering::Acquire) {
+                return None;
+            }
+            trace.record(|s| s.attempts += 1);
+            TcpStream::connect_timeout(&a, Duration::from_secs(6)).ok()
+        });
+    trace.record(|s| s.tcp_ms = Some(connecting.elapsed().as_millis() as u64));
+    let mut server = server.ok_or_else(|| io::Error::other("Conexão HTTPS indisponível"))?;
     if stop.load(Ordering::Acquire) {
         return Ok(());
     }
@@ -250,7 +329,7 @@ fn tunnel(
         let _ = io::copy(&mut input, &mut output);
         let _ = output.shutdown(Shutdown::Both);
     });
-    let result = governor.transfer(id, &mut server, &mut client, &stop);
+    let result = governor.transfer(id, &mut server, &mut client, &stop, &trace);
     let _ = client.shutdown(Shutdown::Both);
     let _ = server.shutdown(Shutdown::Both);
     result
@@ -259,6 +338,35 @@ fn tunnel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transport_ignores_private_preflight_and_non_media_connections() {
+        let hidden = Trace::new(false);
+        hidden.formats(Instant::now());
+        assert!(hidden.begin("v.googlevideo.com").snapshot().is_none());
+        let t = Trace::new(true);
+        assert!(t.begin("v.googlevideo.com").snapshot().is_none());
+        t.formats(Instant::now() - Duration::from_millis(150));
+        assert!(t.begin("img.ytimg.com").snapshot().is_none());
+        let chosen = t.begin("v.googlevideo.com");
+        chosen.record(|s| s.dns_ms = Some(3));
+        t.begin("v.googlevideo.com").record(|s| s.dns_ms = Some(7));
+        Governor::default()
+            .transfer(
+                1,
+                &mut &[1u8; 4][..],
+                &mut Vec::new(),
+                &AtomicBool::new(false),
+                &chosen,
+            )
+            .unwrap();
+        let sample = t.snapshot().unwrap();
+        assert_eq!(sample.dns_ms, Some(3));
+        assert_eq!(sample.connections, 2);
+        assert!(
+            sample.encrypted_after_ms.unwrap() >= sample.connect_after_ms
+                && sample.connect_after_ms >= 150
+        );
+    }
     #[test]
     fn shared_megabit_and_live_priority() {
         let g = Governor::default();
@@ -307,8 +415,14 @@ mod tests {
                 let g = g.clone();
                 thread::spawn(move || {
                     let mut result = Vec::new();
-                    g.transfer(i, &mut &[42u8; 31250][..], &mut result, &stop)
-                        .unwrap();
+                    g.transfer(
+                        i,
+                        &mut &[42u8; 31250][..],
+                        &mut result,
+                        &stop,
+                        &Trace::default(),
+                    )
+                    .unwrap();
                     assert_eq!(result.len(), 31250);
                 })
             })

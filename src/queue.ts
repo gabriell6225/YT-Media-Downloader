@@ -8,6 +8,26 @@ export interface Media {
   cache_hit?: boolean;
   transferring?: boolean;
   timing?: {
+    metadata_enabled?: boolean;
+    dispatch_ms?: number | null;
+    lookup?: {
+      origin: "preview" | "review" | "sequence" | "priority" | "interest";
+      spawn_ms: number | null;
+      response_ms: number | null;
+      parse_ms: number | null;
+    } | null;
+    before_priority?: boolean | null;
+    transport?: {
+      connections: number;
+      attempts: number;
+      connect_after_ms: number;
+      dns_ms: number | null;
+      tcp_ms: number | null;
+      encrypted_after_ms: number | null;
+      throttled_ms: number;
+    } | null;
+    site_wait_ms?: number | null;
+    internal_retries?: number;
     lookup_ms: number | null;
     cache_age_ms: number | null;
     ready_ms: number | null;

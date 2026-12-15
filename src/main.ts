@@ -325,6 +325,40 @@ function search(open: boolean) {
 $("#search").onclick = () => search(true);
 $("#clear").onclick = () => search(false);
 query.oninput = render;
+function hint(item: Media, interest: "dwell" | "menu" | "details") {
+  if (
+    !isTauri() ||
+    item.private ||
+    item.state !== "active" ||
+    item.transferring ||
+    item.priority
+  )
+    return;
+  void invoke("hint_download", { id: item.id, interest }).catch(() => {});
+}
+// Deliberate dwell, not incidental pointer movement while scrolling.
+let hoverTimer: number;
+list.addEventListener("pointerover", (event) => {
+  const row = (event.target as Element).closest("article");
+  if (
+    !row ||
+    (event.relatedTarget instanceof Node && row.contains(event.relatedTarget))
+  )
+    return;
+  window.clearTimeout(hoverTimer);
+  hoverTimer = window.setTimeout(() => {
+    if (
+      !row.isConnected ||
+      !row.matches(":hover") ||
+      document.querySelector("dialog[open]") ||
+      !document.hasFocus()
+    )
+      return;
+    const item = queue.find((m) => m.id === Number(row.dataset.id));
+    if (item) hint(item, "dwell");
+  }, 1400);
+});
+list.addEventListener("pointerleave", () => window.clearTimeout(hoverTimer));
 let menuScroll = 0;
 list.onclick = (e) => {
   const btn = (e.target as Element).closest("button");
@@ -338,6 +372,8 @@ list.onclick = (e) => {
   } else {
     const close = selected === m && !menu.hidden;
     selected = m;
+    window.clearTimeout(hoverTimer);
+    if (!close) hint(m, "menu");
     $("#prioritize").hidden = m.state !== "active";
     $("#prioritize span").textContent = m.priority
       ? "Remover prioridade"
@@ -357,6 +393,7 @@ document.addEventListener("click", (e) => {
   if (!(e.target as Element).closest(".more")) menu.hidden = true;
 });
 $("main").onscroll = () => {
+  window.clearTimeout(hoverTimer);
   if ($("main").scrollTop !== menuScroll) menu.hidden = true;
 };
 document.onkeydown = (e) => {
@@ -452,6 +489,7 @@ function showDetails(m: Media) {
     .join("\n");
 }
 $("#details").onclick = () => {
+  hint(selected, "details");
   copyTiming.textContent = "Copiar diagnóstico sem dados pessoais";
   showDetails(selected);
   info.showModal();

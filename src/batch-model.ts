@@ -108,3 +108,27 @@ export function requests(items: Item[], privateMode: boolean) {
       title: row.title || row.id,
     }));
 }
+
+// Keep the two next selections at the front. Interaction signals only change
+// which metadata to request. requests() still preserves the playlist order.
+export type Interest = "edited" | "marked";
+export function reviewPlan(
+  items: Item[],
+  signals: Map<Item, Interest>,
+  privateMode: boolean,
+) {
+  if (privateMode) return [];
+  const selected = items.filter((row) => row.available && row.checked);
+  const recent = [...signals.keys()]
+    .reverse()
+    .filter((row) => row.checked && row.available);
+  const ordered = new Set([
+    ...selected.slice(0, 2),
+    ...recent.filter((row) => signals.get(row) === "edited"),
+    ...recent,
+    ...selected.slice(2, 6),
+  ]);
+  return [...ordered]
+    .slice(0, 6)
+    .map((item) => ({ url: item.url, interest: signals.get(item) ?? null }));
+}

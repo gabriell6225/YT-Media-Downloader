@@ -5,6 +5,8 @@ import {
   prepare,
   applyGroup,
   requests,
+  reviewPlan,
+  type Interest,
   videos,
   resolutions,
   type Candidate,
@@ -40,6 +42,38 @@ let picked = false;
 let generation = 0;
 let saving = false;
 let completed: (count: number) => void;
+
+const signals = new Map<Item, Interest>();
+let timer: number | undefined;
+let revision = 0;
+let lastPlan = "[]";
+function sendPlan(clear = false) {
+  window.clearTimeout(timer);
+  timer = undefined;
+  const candidates = clear ? [] : reviewPlan(items, signals, privateMode);
+  const key = JSON.stringify(candidates);
+  if (key === lastPlan || !isTauri()) return;
+  lastPlan = key;
+  revision = Math.max(revision + 1, Date.now() * 1000);
+  const sent = revision;
+  // A speculative request must never prevent confirming or canceling the batch.
+  void invoke("prepare_batch", { revision, candidates }).catch(() => {
+    if (sent === revision) lastPlan = "";
+  });
+}
+function schedulePlan(item?: Item, signal?: Interest) {
+  if (privateMode || saving) return;
+  if (item) {
+    signals.delete(item);
+    if (signal) signals.set(item, signal);
+  }
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => sendPlan(), 300);
+}
+function resetPlan() {
+  sendPlan(true);
+  signals.clear();
+}
 
 function message(text = "", error = false) {
   const box = get("batchMessage");
@@ -120,6 +154,7 @@ function renderRows() {
     check.disabled = !item.available;
     check.onchange = () => {
       item.checked = check.checked;
+      schedulePlan(item, check.checked ? "marked" : undefined);
       message();
       counts();
     };
@@ -159,9 +194,11 @@ function renderRows() {
         item.format = f.value;
         setQuality(q, f.value);
         item.quality = q.value;
+        schedulePlan(item, "edited");
       };
       q.onchange = () => {
         item.quality = q.value;
+        schedulePlan(item, "edited");
       };
       row.append(f, q);
     } else row.classList.add("unavailable");
@@ -186,6 +223,8 @@ get("prevPage").onclick = () => {
 };
 all.onchange = () => {
   for (const row of items) row.checked = all.checked && row.available;
+  signals.clear();
+  schedulePlan();
   message();
   renderRows();
 };
@@ -277,6 +316,8 @@ async function analyze() {
     get("batchName").textContent = title || "Revisar downloads";
     get("batchNotice").textContent = [
       "Cada vídeo usa a melhor resolução disponível até o limite escolhido.",
+      !privateMode &&
+        "O app pode consultar formatos dos itens marcados durante a revisão.",
       duplicates && duplicates + " repetido(s)",
       parsed.invalid && parsed.invalid + " inválido(s)",
       missing && missing + " indisponível(is)",
@@ -294,6 +335,7 @@ async function analyze() {
     groupChanged();
     page = 0;
     review(true);
+    schedulePlan();
     renderRows();
     if (missing === items.length)
       message("Não há itens disponíveis nesta lista.", true);
@@ -307,11 +349,15 @@ async function analyze() {
 }
 inspect.onclick = analyze;
 back.onclick = () => {
+  resetPlan();
   review(false);
   links.focus();
 };
 start.onclick = async () => {
   if (saving || start.disabled) return;
+  // A quick confirmation should start directly without a redundant lookup.
+  window.clearTimeout(timer);
+  if (lastPlan !== "[]" || signals.size) sendPlan();
   saving = start.disabled = true;
   get("batchReview").inert = true;
   back.disabled = true;
@@ -337,6 +383,7 @@ modal.oncancel = (event) => {
   if (saving) event.preventDefault();
 };
 modal.onclose = () => {
+  resetPlan();
   generation++;
   rows.replaceChildren();
   items = [];

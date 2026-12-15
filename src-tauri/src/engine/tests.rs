@@ -974,6 +974,7 @@ fn late_worker_cannot_overwrite_reopened_queue() {
         removed: false,
         held: false,
         attempts: 0,
+        interest: None,
         promoted: None,
     });
     current.persist_latest();
@@ -984,4 +985,186 @@ fn late_worker_cannot_overwrite_reopened_queue() {
     current.control(Some(50001), Action::Remove).unwrap();
     assert!(open().list().is_empty());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn review_cancels_deselected_ignores_old_revisions_and_never_enqueues() {
+    let dir = temp();
+    let mut q = Queue::new(dir.clone(), dir.clone());
+    let candidate = |url: &str| Candidate {
+        url: url.into(),
+        interest: None,
+    };
+    let url = "https://youtu.be/abcdefghijk";
+    let rev = || vec![candidate(url)];
+    let calls = Arc::new(AtomicU64::new(0));
+    let gate = Arc::new(AtomicBool::new(false));
+    let (seen, signal) = (calls.clone(), gate.clone());
+    let (done, rx) = std::sync::mpsc::channel();
+    q.lookup = Some(Arc::new(move |probe, url| {
+        seen.fetch_add(1, Ordering::AcqRel);
+        wait_until(|| signal.load(Ordering::Acquire));
+        probe.cache_fixture(url.into(), b"{}".to_vec());
+        done.send(()).unwrap();
+        Ok(())
+    }));
+    assert!(q
+        .prepare_batch(1, vec![candidate("https://youtube.com/playlist?list=abc")])
+        .is_err());
+    assert!(q
+        .prepare_batch(1, vec![candidate(url), candidate(url)])
+        .is_err());
+    assert!(q
+        .prepare_batch(1, (0..7).map(|_| candidate(url)).collect())
+        .is_err());
+    q.prepare_batch(2, rev()).unwrap();
+    wait_until(|| calls.load(Ordering::Acquire) == 1);
+    q.prepare_batch(3, rev()).unwrap();
+    q.prepare_batch(5, vec![]).unwrap();
+    q.prepare_batch(4, rev()).unwrap();
+    gate.store(true, Ordering::Release);
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    wait_until(|| q.preparing.lock().unwrap().idle());
+    assert!(q.list().is_empty());
+    assert!(q
+        .prepared
+        .cached(&crate::media::youtube(url).unwrap())
+        .is_none());
+    assert_eq!(calls.load(Ordering::Acquire), 1);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    q.shutdown();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn confirmation_joins_review_and_observes_actual_site_wait() {
+    let mut q = fixture(false);
+    let mut r = request().validate().unwrap();
+    r.format = "MP4".into();
+    r.quality = "720p".into();
+    let path = q.folder.join("fixture.json");
+    let info: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    // Without reuse the transfer fails, so a successful result proves the handoff.
+    fs::write(path, "not valid JSON").unwrap();
+    let gate = Arc::new(AtomicBool::new(false));
+    let calls = Arc::new(AtomicU64::new(0));
+    let (seen, signal) = (calls.clone(), gate.clone());
+    q.lookup = Some(Arc::new(move |probe, url| {
+        seen.fetch_add(1, Ordering::AcqRel);
+        wait_until(|| signal.load(Ordering::Acquire));
+        let when = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 7;
+        let mut prepared = info.clone();
+        for f in prepared["formats"].as_array_mut().unwrap() {
+            f["available_at"] = when.into();
+        }
+        probe.cache_fixture(url.to_string(), prepared.to_string().into_bytes());
+        Ok(())
+    }));
+    q.prepare_batch(
+        1,
+        vec![Candidate {
+            url: r.url.clone(),
+            interest: Some(Interest::Edited),
+        }],
+    )
+    .unwrap();
+    wait_until(|| calls.load(Ordering::Acquire) == 1);
+    assert!(q.list().is_empty());
+    q.add_batch(
+        vec![BatchItem {
+            request: r,
+            title: "Teste".into(),
+        }],
+        false,
+    )
+    .unwrap();
+    q.prepare_batch(2, vec![]).unwrap();
+    assert!(q.tasks.lock().unwrap()[0].running.is_none());
+    gate.store(true, Ordering::Release);
+    wait_until(|| q.list()[0].state != Status::Active);
+    let m = q.list().remove(0);
+    assert_eq!(m.state, Status::Done, "{:?}", m.error);
+    assert_eq!(calls.load(Ordering::Acquire), 1);
+    let timing = m.timing.unwrap();
+    assert!(matches!(
+        timing.lookup.unwrap().origin,
+        crate::preview::Origin::Review
+    ));
+    let wait = timing.site_wait_ms.unwrap();
+    let after = m.first_progress_ms.unwrap() - timing.metadata_ms.unwrap();
+    println!(
+        "Review handoff: one lookup, site wait={wait} ms, formats to first progress={after} ms"
+    );
+    assert!(wait > 0 && after + 200 >= wait);
+    assert!(timing.transport.is_none());
+    q.shutdown();
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn prediction_keeps_album_order_and_avoids_private_lookups() {
+    let mut q = fixture(true);
+    fs::write(q.folder.join("throttle"), "").unwrap();
+    q.settings.lock().unwrap().parallel = 4;
+    let data = fs::read(q.folder.join("fixture.json")).unwrap();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    q.lookup = Some(Arc::new(move |probe, url| {
+        seen.lock().unwrap().push(url.to_string());
+        probe.cache_fixture(url.to_string(), data.clone());
+        Ok(())
+    }));
+    let ids = q.add_batch(batch50(), false).unwrap();
+    wait_until(|| q.list().iter().filter(|m| m.phase == "Preparado").count() == 6);
+    let active = || {
+        q.tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.worker.is_some())
+            .map(|t| t.media.id)
+            .collect::<Vec<_>>()
+    };
+    q.hint_download(ids[4], Interest::Details);
+    q.hint_download(ids[37], Interest::Menu);
+    q.hint_download(ids[37], Interest::Details);
+    wait_until(|| {
+        q.list()
+            .iter()
+            .any(|m| m.id == ids[37] && m.phase == "Preparado")
+    });
+    assert_eq!(active(), ids[..4]);
+    assert_eq!(calls.lock().unwrap().len(), 7);
+    assert!(!calls.lock().unwrap().iter().any(|s| s.ends_with("004")));
+    assert!(q.list().iter().all(|m| !m.priority));
+    q.control(Some(ids[37]), Action::Prioritize).unwrap();
+    wait_until(|| q.list()[0].transferring);
+    let timing = q.list()[0].timing.clone().unwrap();
+    assert_eq!(timing.before_priority, Some(true));
+    assert!(matches!(
+        timing.lookup.unwrap().origin,
+        crate::preview::Origin::Interest
+    ));
+    assert_eq!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.ends_with("037"))
+            .count(),
+        1
+    );
+    println!(
+        "Predicted item 38: priority to ready={} ms, priority to slot={} ms",
+        timing.ready_ms.unwrap(),
+        timing.slot_ms.unwrap()
+    );
+    q.shutdown();
+    fs::remove_dir_all(q.folder).unwrap();
 }
