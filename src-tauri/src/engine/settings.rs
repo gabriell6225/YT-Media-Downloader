@@ -11,21 +11,38 @@ pub struct Settings {
     quality: String,
     audio: String,
     bitrate: String,
-    limit: u32,
+    #[serde(alias = "limit")]
+    pub(super) bandwidth: u32,
+    #[serde(default = "parallel_default")]
+    pub(super) parallel: usize,
+    #[serde(default)]
+    pub(super) metadata: bool,
     pub(super) folder: PathBuf,
     audio_folder: Option<PathBuf>,
 }
+fn parallel_default() -> usize {
+    2
+}
 impl Settings {
+    pub(super) fn upgraded(mut self) -> Self {
+        if self.version == 1 {
+            self.bandwidth = self.bandwidth.saturating_mul(1024);
+            self.version = 2;
+        }
+        self
+    }
     pub(super) fn defaults(folder: PathBuf) -> Self {
         Self {
-            version: 1,
+            version: 2,
             advanced: false,
             sound: false,
             video: "MP4".into(),
             quality: "1080p".into(),
             audio: "MP3".into(),
             bitrate: "192 kbps".into(),
-            limit: 0,
+            bandwidth: 0,
+            parallel: 2,
+            metadata: false,
             folder,
             audio_folder: None,
         }
@@ -38,8 +55,9 @@ impl Settings {
         }
     }
     pub(super) fn valid(&self) -> bool {
-        self.version == 1
-            && self.limit <= 1_048_576
+        self.version == 2
+            && (1..=4).contains(&self.parallel)
+            && (self.bandwidth == 0 || (1024..=1_073_741_824).contains(&self.bandwidth))
             && self.folder.is_absolute()
             && self.audio_folder.as_ref().is_none_or(|p| p.is_absolute())
             && matches!(self.video.as_str(), "MP4" | "WEBM" | "MKV")
@@ -70,10 +88,11 @@ impl Settings {
                 next.quality = quality.into();
             }
         }
-        next.limit = legacy["limit"]
-            .as_u64()
-            .filter(|v| *v <= 1_048_576)
-            .unwrap_or_default() as u32;
+        next.bandwidth = 1024
+            * legacy["limit"]
+                .as_u64()
+                .filter(|v| *v <= 1_048_576)
+                .unwrap_or_default() as u32;
         if next.valid() {
             *self = next
         }
@@ -115,6 +134,9 @@ impl Queue {
             .map_err(|e| e.to_string())?;
         *prefs = next;
         picked.clear();
+        drop(picked);
+        drop(prefs);
+        self.pump();
         Ok(())
     }
 }
@@ -137,7 +159,7 @@ mod tests {
             prefs.sound
                 && prefs.audio == "Opus"
                 && prefs.bitrate == "256 kbps"
-                && prefs.limit == 512
+                && prefs.bandwidth == 524288
         );
         assert_eq!(prefs.folder, videos);
         prefs.audio_folder = Some(audio.clone());

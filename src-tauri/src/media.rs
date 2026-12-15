@@ -11,6 +11,8 @@ pub struct Request {
     pub quality: String,
     #[serde(default)]
     pub limit: u32,
+    #[serde(default)]
+    pub private: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<crate::tracks::Selection>,
 }
@@ -118,7 +120,15 @@ impl Request {
             .ok()
             .filter(|h| (1..=16384).contains(h) && self.quality == format!("{h}p"))
     }
-    pub fn command(&self, tools: &Path, folder: &Path, work: &Path, cached: bool) -> Command {
+    pub fn command(
+        &self,
+        tools: &Path,
+        folder: &Path,
+        work: &Path,
+        cached: bool,
+        metadata: bool,
+        proxy: &str,
+    ) -> Command {
         let mut cmd = Command::new(tools.join("yt-dlp.exe"));
         let exact = self.selection.as_ref().map(|s| s.selector());
         let label = match &exact {
@@ -137,8 +147,17 @@ impl Request {
                    "--print","post_process:P%(id)j","--print","after_move:F%(filepath)j",
                    "--progress","--progress-delta","0.4","--progress-template",
                    "download:D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
-        if self.limit > 0 {
-            cmd.arg("--limit-rate").arg(format!("{}K", self.limit));
+        cmd.args(["--proxy", proxy, "--downloader", "native"]);
+        if self.private {
+            cmd.arg("--no-cache-dir");
+        }
+        if metadata && self.format != "Original" {
+            cmd.arg("--embed-metadata");
+            if self.format != "WEBM" {
+                cmd.args(["--embed-thumbnail", "--convert-thumbnails", "jpg"]);
+            }
+        } else {
+            cmd.args(["--no-embed-metadata", "--no-embed-thumbnail"]);
         }
         if self.format == "Original" {
             cmd.args(["-f", exact.as_deref().unwrap_or("ba")]);
@@ -185,6 +204,9 @@ impl Request {
         // Integration fixtures are available only in the Rust test binary.
         #[cfg(test)]
         if folder.join("fixture.json").exists() {
+            if self.limit > 0 {
+                cmd.arg("--limit-rate").arg(format!("{}K", self.limit));
+            }
             if folder.join("throttle").exists() {
                 cmd.args([
                     "--limit-rate",
@@ -231,6 +253,10 @@ pub enum Status {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Media {
     pub id: u64,
+    #[serde(default)]
+    pub priority: bool,
+    #[serde(default)]
+    pub metadata: bool,
     #[serde(flatten)]
     pub request: Request,
     pub state: Status,
@@ -264,6 +290,8 @@ impl Media {
             title: title.into(),
             channel: "YouTube".into(),
             state: Status::Active,
+            priority: false,
+            metadata: false,
             phase: "Na fila".into(),
             thumbnail: None,
             duration: None,
@@ -383,6 +411,7 @@ mod tests {
                 format: "MP3".into(),
                 quality: "128 kbps".into(),
                 limit: 0,
+                private: false,
                 selection: None,
             },
         );

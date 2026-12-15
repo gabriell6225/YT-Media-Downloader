@@ -9,7 +9,7 @@
   flex-direction: column;
 }
 #prefs .heading,
-.actions {
+dialog .actions {
   padding: 16px 24px;
   margin: 0;
   display: flex;
@@ -19,7 +19,7 @@
 #prefs .heading {
   border-bottom: 1px solid #353440;
 }
-.actions {
+dialog .actions {
   border-top: 1px solid #353440;
   justify-content: flex-end;
 }
@@ -296,4 +296,100 @@ dialog.wide:has(#options) {
   .wide #cover {
     width: 82px;
   }
+}
+header #settings {
+  margin-left: 0;
+}
+#privateMode {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--secondary);
+}
+#privateMode svg {
+  width: 22px;
+  height: 22px;
+}
+#privateMode[aria-pressed="true"],
+.flag.private {
+  background: #382c55;
+  color: #cfbcff;
+}
+#privateNote {
+  padding: 12px 16px;
+  margin: -7px 0 17px;
+  border-radius: 10px;
+  background: #28233b;
+  border: 1px solid #49405e;
+  line-height: 1.6;
+  font-size: 12px;
+  color: #c5bfd6;
+}
+#privateNote strong {
+  display: block;
+  font-size: 13px;
+  color: #dccfff;
+}
+.flag {
+  border-radius: 5px;
+  font-size: 11px;
+  color: #ffcf87;
+  background: #443420;
+  padding: 3px 6px;
+  flex: none;
+}
+#split {
+  display: flex;
+  gap: 4px;
+  margin: 16px 0 10px;
+}
+#split span {
+  flex: 1;
+  height: 6px;
+  background: #986aff;
+  border-radius: 4px;
+}
+#split span:nth-child(even) {
+  background: #b59aff;
+}
+#priorityExample,
+#shareExample,
+.ceiling {
+  color: #c8b2ff;
+}
+#clearDialog .actions {
+  padding: 16px 0 0;
+  margin-top: 12px;
+}
+#prefs aside {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#clearDone:hover {
+  color: #d9caff;
+}
+@media (max-width: 910px) {
+  #tools {
+    gap: 3px;
+  }
+  #tools button {
+    padding-inline: 5px;
+  }
+  #toolbar nav {
+    gap: 12px;
+  }
+}
+@media (max-width: 810px) {
+  #toolbar nav span,
+  #tools .divider {
+    display: none;
+  }
+  #toolbar nav button {
+    font-size: 12px;
+  }
+  #toolbar nav {
+    gap: 10px;
+  }
+}
+#tools #pauseAll {
+  margin-right: 0;
 }

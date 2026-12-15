@@ -30,19 +30,23 @@ interface Settings {
   audio: string;
   quality: string;
   bitrate: string;
-  limit: number;
+  bandwidth: number;
+  parallel: number;
+  metadata: boolean;
   folder: string;
   audioFolder: string | null;
 }
 let factory: Settings = {
-  version: 1,
+  version: 2,
   advanced: false,
   sound: false,
   video: "MP4",
   audio: "MP3",
   quality: "1080p",
   bitrate: "192 kbps",
-  limit: 0,
+  bandwidth: 0,
+  parallel: 2,
+  metadata: false,
   folder: "Downloads",
   audioFolder: null,
 };
@@ -61,6 +65,8 @@ const simple = id("prefSimple"),
   sound = id<HTMLSelectElement>("prefAudio"),
   rate = id<HTMLSelectElement>("prefRate"),
   limit = id<HTMLInputElement>("prefLimit"),
+  parallel = id<HTMLSelectElement>("parallel"),
+  metadata = id<HTMLInputElement>("metadata"),
   separate = id<HTMLInputElement>("separate"),
   folder = id("prefFolder"),
   music = id("audioFolder"),
@@ -101,6 +107,36 @@ separate.onchange = () => {
 sound.onchange = () => {
   rate.disabled = sound.value === "Original";
 };
+function shares() {
+  const count = Number(parallel.value),
+    total = Number(limit.value);
+  const speed = (s: number) =>
+    s.toLocaleString("pt-BR", { maximumSignificantDigits: 4 }) + " Mbps";
+  id("split").replaceChildren(
+    ...Array.from({ length: count }, () => document.createElement("span")),
+  );
+  id("split").hidden = !total;
+  id("shareExample").textContent = total
+    ? count === 1
+      ? "Um download pode usar " + speed(total) + "."
+      : "Com " +
+        count +
+        " downloads ativos, cada um recebe cerca de " +
+        speed(total / count) +
+        "."
+    : "Sem limite de velocidade configurado.";
+  id("priorityExample").textContent =
+    total && count > 1
+      ? "Com " +
+        count +
+        " ativos, a prioridade recebe cerca de " +
+        speed((2 * total) / (count + 1)) +
+        " e cada outro recebe " +
+        speed(total / (count + 1)) +
+        "."
+      : "";
+}
+limit.oninput = parallel.onchange = shares;
 function populate(p: Settings) {
   mode(p.advanced);
   kind.selectedIndex = Number(p.sound);
@@ -109,7 +145,10 @@ function populate(p: Settings) {
   choices(sound, audio, p.audio);
   choices(rate, rates, p.bitrate);
   rate.disabled = p.audio === "Original";
-  limit.value = p.limit ? String(p.limit) : "";
+  limit.value = p.bandwidth ? String(p.bandwidth / 125000) : "";
+  parallel.value = String(p.parallel);
+  metadata.checked = p.metadata;
+  shares();
   separate.checked = !!p.audioFolder;
   music.hidden = !separate.checked;
   setPath(folder, p.folder);
@@ -118,14 +157,16 @@ function populate(p: Settings) {
 }
 function draft(): Settings {
   return {
-    version: 1,
+    version: 2,
     advanced: advanced.getAttribute("aria-pressed") === "true",
     sound: kind.selectedIndex === 1,
     video: video.value,
     audio: sound.value,
     quality: quality.value,
     bitrate: rate.value,
-    limit: Number(limit.value),
+    bandwidth: Math.round(Number(limit.value) * 125000),
+    parallel: Number(parallel.value),
+    metadata: metadata.checked,
     folder: folder.title,
     audioFolder: separate.checked ? music.title : null,
   };
@@ -172,7 +213,7 @@ export function initPreferences(notify: (message: string) => void) {
   };
   id("save").onclick = async () => {
     if (!limit.validity.valid) {
-      page(1);
+      page(2);
       limit.reportValidity();
       return;
     }
@@ -180,6 +221,7 @@ export function initPreferences(notify: (message: string) => void) {
     try {
       if (isTauri()) await invoke("save_settings", { settings });
       preferences = settings;
+      document.dispatchEvent(new Event("preferencesChanged"));
       prefs.close();
       notify("Preferências salvas");
     } catch (e) {

@@ -1,19 +1,30 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { preferences, choices, audio, rates } from "./preferences";
 import {
-  expand, prepare, applyGroup, requests, videos, resolutions,
-  type Candidate, type Entry, type Item,
+  expand,
+  prepare,
+  applyGroup,
+  requests,
+  videos,
+  resolutions,
+  type Candidate,
+  type Entry,
+  type Item,
 } from "./batch-model";
 import "./batch.css";
 
 type Parsed = { urls: string[]; invalid: number; duplicates: number };
-interface Playlist { title: string; entries: Entry[]; playlist: boolean }
+interface Playlist {
+  title: string;
+  entries: Entry[];
+  playlist: boolean;
+}
 const get = <T extends HTMLElement = HTMLButtonElement>(id: string) =>
   document.getElementById(id)! as T;
 const modal = get<HTMLDialogElement>("batch");
 const links = get<HTMLTextAreaElement>("links");
 const file = get<HTMLInputElement>("textFile");
-const limit = get<HTMLInputElement>("batchLimit");
+let privateMode = false;
 const all = get<HTMLInputElement>("markAll");
 const format = get<HTMLSelectElement>("groupFormat");
 const quality = get<HTMLSelectElement>("groupQuality");
@@ -45,13 +56,25 @@ function review(active: boolean) {
 function folderLabel(text: string) {
   folder.querySelector("span")!.textContent = folder.title = text;
 }
-function setQuality(select: HTMLSelectElement, value: string, preferred?: string) {
+function setQuality(
+  select: HTMLSelectElement,
+  value: string,
+  preferred?: string,
+) {
   const original = value === "Original";
   const video = videos.includes(value);
   const list = original ? ["Original"] : video ? resolutions : rates;
-  choices(select, list, preferred || (video ? preferences.quality : preferences.bitrate));
+  choices(
+    select,
+    list,
+    preferred || (video ? preferences.quality : preferences.bitrate),
+  );
   select.disabled = original;
-  select.title = video ? "Resolução máxima" : original ? "Sem conversão" : "Taxa de saída";
+  select.title = video
+    ? "Resolução máxima"
+    : original
+      ? "Sem conversão"
+      : "Taxa de saída";
 }
 function groupChanged() {
   setQuality(quality, format.value);
@@ -60,8 +83,8 @@ function groupChanged() {
 format.onchange = groupChanged;
 
 function counts() {
-  const total = items.filter(t => t.available).length;
-  const n = items.filter(t => t.checked).length;
+  const total = items.filter((t) => t.available).length;
+  const n = items.filter((t) => t.checked).length;
   all.disabled = total === 0;
   all.checked = n > 0 && n === total;
   all.indeterminate = n > 0 && n < total;
@@ -69,13 +92,18 @@ function counts() {
   start.textContent = "Baixar selecionados (" + n + ")";
   start.disabled = saving || !n || n > 300;
   get("applyGroup").disabled = !n;
-  if (n > 300) message("A fila comporta até 300 tarefas. Marque menos itens.", true);
+  if (n > 300)
+    message("A fila comporta até 300 tarefas. Marque menos itens.", true);
 }
 function clock(seconds: number | null) {
   if (!seconds) return "";
   const minutes = Math.floor(seconds / 60);
-  return (minutes >= 60 ? Math.floor(minutes / 60) + "h " : "") +
-    (minutes % 60) + ":" + String(seconds % 60).padStart(2, "0");
+  return (
+    (minutes >= 60 ? Math.floor(minutes / 60) + "h " : "") +
+    (minutes % 60) +
+    ":" +
+    String(seconds % 60).padStart(2, "0")
+  );
 }
 
 function renderRows() {
@@ -99,14 +127,23 @@ function renderRows() {
     thumb.loading = "lazy";
     thumb.alt = "";
     thumb.referrerPolicy = "no-referrer";
-    if (item.available) thumb.src = "https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg";
+    if (item.available)
+      thumb.src = "https://i.ytimg.com/vi/" + item.id + "/mqdefault.jpg";
     const copy = document.createElement("span");
     const name = document.createElement("strong");
-    name.textContent = index + ". " + (item.title || item.id || "Vídeo indisponível");
+    name.textContent =
+      index + ". " + (item.title || item.id || "Vídeo indisponível");
     name.title = name.textContent;
     const detail = document.createElement("small");
-    detail.textContent = !item.available ? "Indisponível" :
-      [item.music ? "YouTube Music" : "", item.channel || (item.title ? "YouTube" : item.url), clock(item.seconds)].filter(Boolean).join(" · ");
+    detail.textContent = !item.available
+      ? "Indisponível"
+      : [
+          item.music ? "YouTube Music" : "",
+          item.channel || (item.title ? "YouTube" : item.url),
+          clock(item.seconds),
+        ]
+          .filter(Boolean)
+          .join(" · ");
     detail.title = detail.textContent;
     copy.append(name, detail);
     label.append(check, thumb, copy);
@@ -123,7 +160,9 @@ function renderRows() {
         setQuality(q, f.value);
         item.quality = q.value;
       };
-      q.onchange = () => { item.quality = q.value; };
+      q.onchange = () => {
+        item.quality = q.value;
+      };
       row.append(f, q);
     } else row.classList.add("unavailable");
     rows.append(row);
@@ -137,8 +176,14 @@ function renderRows() {
   counts();
 }
 
-get("nextPage").onclick = () => { page++; renderRows(); };
-get("prevPage").onclick = () => { page--; renderRows(); };
+get("nextPage").onclick = () => {
+  page++;
+  renderRows();
+};
+get("prevPage").onclick = () => {
+  page--;
+  renderRows();
+};
 all.onchange = () => {
   for (const row of items) row.checked = all.checked && row.available;
   message();
@@ -146,7 +191,11 @@ all.onchange = () => {
 };
 get("applyGroup").onclick = () => {
   const skipped = applyGroup(items, format.value, quality.value);
-  message(skipped ? "Itens do YouTube Music mantidos em áudio." : "Opções aplicadas aos itens marcados.");
+  message(
+    skipped
+      ? "Itens do YouTube Music mantidos em áudio."
+      : "Opções aplicadas aos itens marcados.",
+  );
   renderRows();
 };
 get("fileOpen").onclick = () => file.click();
@@ -158,12 +207,19 @@ file.onchange = async () => {
   try {
     if (!/\.txt$/i.test(source.name) || source.size > 1048576)
       throw new Error("Escolha um arquivo .txt de até 1 MiB.");
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(await source.arrayBuffer());
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(
+      await source.arrayBuffer(),
+    );
     if (current !== generation || !modal.open) return;
     links.value = [links.value.trim(), text.trim()].filter(Boolean).join("\n");
     message("Arquivo importado. Confira os links antes de analisar.");
   } catch (e) {
-    message(e instanceof TypeError ? "Salve o arquivo em UTF-8 e tente de novo." : String(e), true);
+    message(
+      e instanceof TypeError
+        ? "Salve o arquivo em UTF-8 e tente de novo."
+        : String(e),
+      true,
+    );
   }
 };
 folder.onclick = async () => {
@@ -195,11 +251,16 @@ async function analyze() {
         candidates.push(...expand(url));
         continue;
       }
-      message("Listando vídeos da playlist " + new URL(url).searchParams.get("list") + "…");
+      message(
+        "Listando vídeos da playlist " +
+          new URL(url).searchParams.get("list") +
+          "…",
+      );
       try {
         const data = await invoke<Playlist>("analyze_link", { url });
         if (current !== generation) return;
-        if (!data.playlist || !data.entries.length) throw new Error("Playlist vazia ou indisponível.");
+        if (!data.playlist || !data.entries.length)
+          throw new Error("Playlist vazia ou indisponível.");
         if (parsed.urls.length === 1) title = data.title;
         candidates.push(...expand(url, data.entries));
       } catch (err) {
@@ -207,44 +268,57 @@ async function analyze() {
         failed.push(url + " · " + String(err));
       }
     }
-    if (!candidates.length) throw new Error(failed[0] || "Nenhum vídeo encontrado.");
+    if (!candidates.length)
+      throw new Error(failed[0] || "Nenhum vídeo encontrado.");
     const prepared = prepare(candidates, preferences);
     items = prepared.items;
     const duplicates = parsed.duplicates + prepared.duplicates;
-    const missing = items.filter(item => !item.available).length;
+    const missing = items.filter((item) => !item.available).length;
     get("batchName").textContent = title || "Revisar downloads";
     get("batchNotice").textContent = [
       "Cada vídeo usa a melhor resolução disponível até o limite escolhido.",
       duplicates && duplicates + " repetido(s)",
       parsed.invalid && parsed.invalid + " inválido(s)",
       missing && missing + " indisponível(is)",
-      failed.length && failed.length + " playlist(s) ignorada(s) · " + failed[0],
-    ].filter(Boolean).join(" · ");
-    const onlyMusic = items.every(item => item.music || !item.available);
-    choices(format, onlyMusic ? audio : [...videos, ...audio],
-      onlyMusic || preferences.sound ? preferences.audio : preferences.video);
+      failed.length &&
+        failed.length + " playlist(s) ignorada(s) · " + failed[0],
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const onlyMusic = items.every((item) => item.music || !item.available);
+    choices(
+      format,
+      onlyMusic ? audio : [...videos, ...audio],
+      onlyMusic || preferences.sound ? preferences.audio : preferences.video,
+    );
     groupChanged();
     page = 0;
     review(true);
     renderRows();
-    if (missing === items.length) message("Não há itens disponíveis nesta lista.", true);
+    if (missing === items.length)
+      message("Não há itens disponíveis nesta lista.", true);
   } catch (err) {
-    if (current === generation) message(String(err).replace(/^Error: /, ""), true);
+    if (current === generation)
+      message(String(err).replace(/^Error: /, ""), true);
   } finally {
-    if (current === generation) inspect.disabled = links.disabled = get("fileOpen").disabled = false;
+    if (current === generation)
+      inspect.disabled = links.disabled = get("fileOpen").disabled = false;
   }
 }
 inspect.onclick = analyze;
-back.onclick = () => { review(false); links.focus(); };
+back.onclick = () => {
+  review(false);
+  links.focus();
+};
 start.onclick = async () => {
-  if (saving || start.disabled || !limit.reportValidity()) return;
+  if (saving || start.disabled) return;
   saving = start.disabled = true;
   get("batchReview").inert = true;
   back.disabled = true;
   message("Salvando a seleção na fila…");
   try {
     const ids = await invoke<number[]>("start_batch", {
-      items: requests(items, Number(limit.value)),
+      items: requests(items, privateMode),
       usePicked: picked,
     });
     modal.close();
@@ -256,8 +330,12 @@ start.onclick = async () => {
     get("batchReview").inert = false;
   }
 };
-get("batchClose").onclick = get("batchCancel").onclick = () => { if (!saving) modal.close(); };
-modal.oncancel = event => { if (saving) event.preventDefault(); };
+get("batchClose").onclick = get("batchCancel").onclick = () => {
+  if (!saving) modal.close();
+};
+modal.oncancel = (event) => {
+  if (saving) event.preventDefault();
+};
 modal.onclose = () => {
   generation++;
   rows.replaceChildren();
@@ -267,14 +345,26 @@ modal.onclose = () => {
     void invoke("clear_picked");
   }
 };
-export function openBatch(source: string, auto: boolean, done: (n: number) => void) {
+export function openBatch(
+  source: string,
+  auto: boolean,
+  incognito: boolean,
+  done: (n: number) => void,
+) {
   if (modal.open) return;
   generation++;
   completed = done;
   picked = false;
   const p = preferences;
-  folderLabel(p.audioFolder ? "Vídeos em " + p.folder + " · Áudio em " + p.audioFolder : p.folder);
-  limit.value = p.limit ? String(p.limit) : "";
+  folderLabel(
+    p.audioFolder
+      ? "Vídeos em " + p.folder + " · Áudio em " + p.audioFolder
+      : p.folder,
+  );
+  privateMode = incognito;
+  get("batchHeading").textContent = incognito
+    ? "Download em lote · Incógnito"
+    : "Download em lote";
   links.value = source;
   inspect.disabled = links.disabled = get("fileOpen").disabled = false;
   review(false);

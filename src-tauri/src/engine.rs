@@ -1,3 +1,4 @@
+mod bandwidth;
 mod settings;
 mod storage;
 use crate::media::{Media, Request, Status};
@@ -22,6 +23,8 @@ pub enum Action {
     Pause,
     Resume,
     Remove,
+    Prioritize,
+    Clear,
 }
 
 #[derive(serde::Serialize, Deserialize)]
@@ -48,6 +51,7 @@ pub struct Queue {
     folder: PathBuf,
     pub(crate) picked: Arc<Mutex<Vec<PathBuf>>>,
     settings: Arc<Mutex<Settings>>,
+    governor: bandwidth::Governor,
     default_folder: PathBuf,
     store: Option<PathBuf>,
     pub(crate) preview: Arc<crate::preview::Probe>,
@@ -62,6 +66,7 @@ impl Queue {
             #[cfg(test)]
             folder: folder.clone(),
             picked: Default::default(),
+            governor: Default::default(),
             settings: Arc::new(Mutex::new(Settings::defaults(folder.clone()))),
             default_folder: folder,
             store: None,
@@ -70,14 +75,17 @@ impl Queue {
         }
     }
     pub fn list(&self) -> Vec<Media> {
-        self.tasks
+        let mut media: Vec<_> = self
+            .tasks
             .lock()
             .unwrap()
             .iter()
             .rev()
             .filter(|t| !t.removed)
             .map(|t| t.media.clone())
-            .collect()
+            .collect();
+        media.sort_by_key(|m| !m.priority);
+        media
     }
     pub fn add(&self, request: Request) -> Result<u64, String> {
         let folder = self.settings.lock().unwrap().destination(request.audio());
@@ -117,7 +125,7 @@ impl Queue {
                 .clone()
                 .unwrap_or_else(|| settings.destination(item.request.audio()));
             let id = self
-                .stage(item, dest, &mut tasks)
+                .stage(item, dest, &mut tasks, settings.metadata)
                 .map_err(|e| format!("Item {} · {e}", i + 1))?;
             ids.push(id);
             Ok::<(), String>(())
@@ -137,6 +145,7 @@ impl Queue {
         item: BatchItem,
         folder: PathBuf,
         tasks: &mut Vec<Task>,
+        metadata: bool,
     ) -> Result<u64, String> {
         let request = item.request.validate()?;
         if request.url.contains("/playlist?") {
@@ -183,6 +192,7 @@ impl Queue {
         fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
         let mut media = Media::new(id, request);
         media.destination = folder;
+        media.metadata = metadata && media.request.format != "Original";
         if !item.title.is_empty() {
             media.title = item.title.chars().take(300).collect();
             if let Some((_, id)) = media.request.url.split_once("?v=") {
@@ -209,7 +219,7 @@ impl Queue {
         #[cfg(windows)]
         self.preview.cancel();
         let _ = self.control(None, Action::Pause);
-        for _ in 0..40 {
+        for _ in 0..80 {
             if !self
                 .tasks
                 .lock()
@@ -221,14 +231,53 @@ impl Queue {
             }
             thread::sleep(Duration::from_millis(50));
         }
+        let mut tasks = self.tasks.lock().unwrap();
+        for t in tasks
+            .iter()
+            .filter(|t| t.media.request.private && t.running.is_none())
+        {
+            let _ = fs::remove_dir_all(&t.work);
+        }
+        tasks.retain(|t| !t.media.request.private);
     }
     pub fn control(&self, id: Option<u64>, action: Action) -> Result<(), String> {
-        if id.is_none() && matches!(action, Action::Remove) {
+        if matches!(action, Action::Clear) {
+            if id.is_some() {
+                return Err("Ação inválida.".into());
+            }
+            let mut tasks = self.tasks.lock().unwrap();
+            let finished =
+                |t: &Task| t.media.state == Status::Done && !t.removed && t.running.is_none();
+            let mut cleared = Vec::new();
+            for task in tasks.iter_mut().filter(|task| finished(task)) {
+                task.removed = true;
+                cleared.push(task.media.id);
+            }
+            if let Err(e) = self.save(&tasks) {
+                for t in tasks.iter_mut().filter(|t| cleared.contains(&t.media.id)) {
+                    t.removed = false;
+                }
+                return Err(e);
+            }
+            tasks.retain(|t| !cleared.contains(&t.media.id));
+            return Ok(());
+        }
+        if id.is_none() && matches!(action, Action::Remove | Action::Prioritize) {
             return Err("Selecione um item.".into());
         }
         let mut tasks = self.tasks.lock().unwrap();
         if id.is_some_and(|n| !tasks.iter().any(|t| !t.removed && t.media.id == n)) {
             return Err("Item não encontrado.".into());
+        }
+        if matches!(action, Action::Prioritize) {
+            let chosen = tasks
+                .iter()
+                .find(|t| !t.removed && Some(t.media.id) == id && t.media.state == Status::Active)
+                .ok_or("Priorize um download ativo ou na fila.")?;
+            let enable = !chosen.media.priority;
+            for t in tasks.iter_mut() {
+                t.media.priority = enable && Some(t.media.id) == id;
+            }
         }
         for task in tasks
             .iter_mut()
@@ -238,6 +287,7 @@ impl Queue {
             match action {
                 Action::Pause if m.state == Status::Active => {
                     m.state = Status::Paused;
+                    m.priority = false;
                     m.speed = 0.;
                 }
                 Action::Resume
@@ -269,12 +319,56 @@ impl Queue {
     }
     // A paused process keeps its slot until it exits. Never start two writers for one task.
     fn pump(&self) {
+        let settings = self.settings.lock().unwrap().clone();
         let mut tasks = self.tasks.lock().unwrap();
-        let slots = 2usize.saturating_sub(tasks.iter().filter(|t| t.running.is_some()).count());
-        for task in tasks
+        let priority = tasks
+            .iter()
+            .find(|t| !t.removed && t.media.priority && t.media.state == Status::Active)
+            .map(|t| t.media.id);
+        self.governor.configure(settings.bandwidth, priority);
+        let running = tasks.iter().filter(|t| t.running.is_some()).count();
+        let needs_slot = tasks
+            .iter()
+            .any(|t| Some(t.media.id) == priority && t.running.is_none());
+        let mut excess = (running + usize::from(needs_slot)).saturating_sub(settings.parallel);
+        // An exiting writer still owns its slot. Do not interrupt a final remux.
+        excess = excess.saturating_sub(
+            tasks
+                .iter()
+                .filter(|t| {
+                    t.running
+                        .as_ref()
+                        .is_some_and(|flag| flag.load(Ordering::Acquire))
+                })
+                .count(),
+        );
+        let mut victims: Vec<_> = tasks
+            .iter_mut()
+            .filter(|t| {
+                t.running
+                    .as_ref()
+                    .is_some_and(|f| !f.load(Ordering::Acquire))
+                    && !t.media.priority
+                    && t.media.phase != "Processando"
+                    && t.media.state == Status::Active
+                    && t.media.completed == 0
+            })
+            .collect();
+        victims.sort_by(|a, b| a.media.percent.total_cmp(&b.media.percent));
+        for t in victims.into_iter().take(excess) {
+            t.running.as_ref().unwrap().store(true, Ordering::Release);
+            t.media.phase = "Na fila".into();
+            t.media.speed = 0.;
+            t.media.eta = None;
+        }
+        let mut waiting: Vec<_> = tasks
             .iter_mut()
             .filter(|t| !t.removed && t.running.is_none() && t.media.state == Status::Active)
-            .take(slots)
+            .collect();
+        waiting.sort_by_key(|t| !t.media.priority);
+        for task in waiting
+            .into_iter()
+            .take(settings.parallel.saturating_sub(running))
         {
             let queue = self.clone();
             let cancel = Arc::new(AtomicBool::new(false));
@@ -295,6 +389,7 @@ impl Queue {
                     t.running = None;
                     t.media.speed = 0.;
                     if !cancel.load(Ordering::Acquire) {
+                        t.media.priority = false;
                         match result {
                             Ok(()) if t.media.completed > 0 => {
                                 t.media.state = Status::Done;
@@ -324,9 +419,18 @@ impl Queue {
     }
     fn run(&self, m: &Media, work: &std::path::Path, cancel: &AtomicBool) -> Result<(), String> {
         let info = self.preview.cached(&m.request.url);
-        let mut cmd = m
-            .request
-            .command(&self.tools, &m.destination, work, info.is_some());
+        let relay = self
+            .governor
+            .listen(m.id)
+            .map_err(|e| format!("Falha no controle de banda: {e}"))?;
+        let mut cmd = m.request.command(
+            &self.tools,
+            &m.destination,
+            work,
+            info.is_some(),
+            m.metadata,
+            &relay.url,
+        );
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

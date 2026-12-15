@@ -2,7 +2,9 @@ export type State = "active" | "paused" | "done" | "error";
 export interface Media {
   selection?: { video: string | null; audio: string | null };
   id: number;
-  limit: number;
+  private: boolean;
+  priority: boolean;
+  metadata: boolean;
   destination: string;
   title: string;
   channel: string;
