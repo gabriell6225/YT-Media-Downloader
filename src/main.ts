@@ -1,5 +1,6 @@
 import "@fontsource-variable/inter";
 import "./style.css";
+import { queueView } from "./windowed";
 import "./dialogs.css";
 import { needsBatch } from "./batch-model";
 import { openBatch } from "./batch";
@@ -72,8 +73,15 @@ const icons = {
   ListMinus,
   RefreshCw,
 };
-const icon = (node: IconNode) =>
-  createElement(node, { "aria-hidden": "true" }).outerHTML;
+const glyphs = new Map<IconNode, string>();
+function icon(node: IconNode) {
+  let markup = glyphs.get(node);
+  if (!markup) {
+    markup = createElement(node, { "aria-hidden": "true" }).outerHTML;
+    glyphs.set(node, markup);
+  }
+  return markup;
+}
 document.querySelectorAll<HTMLElement>("[data-icon]").forEach((el) => {
   el.replaceWith(
     createElement(icons[el.dataset.icon as keyof typeof icons], {
@@ -194,49 +202,66 @@ function row(m: Media) {
     </div>
   </article>`;
 }
+const paintList = queueView(list, $("main"), row, metrics);
+const lastMarkup = new WeakMap<HTMLElement, string>();
+function update(element: HTMLElement, html: string) {
+  if (lastMarkup.get(element) !== html) {
+    element.innerHTML = html;
+    lastMarkup.set(element, html);
+  }
+}
 function render() {
-  $("nav").innerHTML = (Object.keys(states) as Filter[])
-    .filter(
-      (key) =>
-        key !== "error" ||
-        filter === "error" ||
-        queue.some((m) => m.state === "error"),
-    )
-    .map(
-      (key) =>
-        `<button data-filter="${key}" aria-pressed="${filter === key}">${states[key]}<span>${queue.filter((m) => key === "all" || m.state === key).length}</span></button>`,
-    )
-    .join("");
+  update(
+    $("nav"),
+    (Object.keys(states) as Filter[])
+      .filter(
+        (key) =>
+          key !== "error" ||
+          filter === "error" ||
+          queue.some((m) => m.state === "error"),
+      )
+      .map(
+        (key) =>
+          `<button data-filter="${key}" aria-pressed="${filter === key}">${states[key]}<span>${queue.filter((m) => key === "all" || m.state === key).length}</span></button>`,
+      )
+      .join(""),
+  );
   const active = queue.filter((m) => m.state === "active");
   $("#clearDone").hidden = !queue.some((m) => m.state === "done");
   pauseAll.disabled = !queue.some(
     (m) => m.state === "active" || m.state === "paused",
   );
-  pauseAll.innerHTML =
+  update(
+    pauseAll,
     active.length || pauseAll.disabled
       ? icon(Pause) + "Pausar todos"
-      : icon(Play) + "Retomar todos";
+      : icon(Play) + "Retomar todos",
+  );
+  const term = query.value.trim().toLowerCase();
   const visible = queue.filter(
     (m) =>
       (filter === "all" || m.state === filter) &&
-      [m.title, m.channel, m.format, m.quality, m.url]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.value.trim().toLowerCase()),
+      (!term ||
+        [m.title, m.channel, m.format, m.quality, m.url]
+          .join(" ")
+          .toLowerCase()
+          .includes(term)),
   );
-  list.innerHTML =
-    visible.map(row).join("") ||
-    `<div class="empty">${icon(query.value ? Search : Download)}${query.value ? "Nenhum resultado encontrado" : queue.length ? "Nenhum download nesta lista" : "Cole um link para começar"}</div>`;
+  paintList(
+    visible,
+    `<div class="empty">${icon(query.value ? Search : Download)}${query.value ? "Nenhum resultado encontrado" : queue.length ? "Nenhum download nesta lista" : "Cole um link para começar"}</div>`,
+  );
   const count = active.filter((m) => m.phase !== "Na fila").length;
-  $("#status").innerHTML =
-    `<span class="light ${count ? "on" : ""}"></span>${count === 1 ? "1 download ativo" : count + " downloads ativos"}<span class="divider"></span>${icon(ArrowDown)}${speed(active.reduce((sum, m) => sum + m.speed, 0))}${preferences.bandwidth ? '<span class="divider"></span><span class="ceiling">Limite global · ' + globalRate() + "</span>" : ""}`;
+  update(
+    $("#status"),
+    `<span class="light ${count ? "on" : ""}"></span>${count === 1 ? "1 download ativo" : count + " downloads ativos"}<span class="divider"></span>${icon(ArrowDown)}${speed(active.reduce((sum, m) => sum + m.speed, 0))}${preferences.bandwidth ? '<span class="divider"></span><span class="ceiling">Limite global · ' + globalRate() + "</span>" : ""}`,
+  );
 }
 let revision = 0;
 async function refresh() {
   const version = ++revision;
   const next = await invoke<Media[]>("list_downloads");
-  if (version !== revision || JSON.stringify(next) === JSON.stringify(queue))
-    return;
+  if (version !== revision) return;
   queue = next;
   if (selected) selected = queue.find((m) => m.id === selected.id) ?? selected;
   render();
@@ -270,6 +295,7 @@ $("nav").onclick = (e) => {
   const button = (e.target as Element).closest("button");
   if (button) {
     filter = button.dataset.filter as Filter;
+    $("main").scrollTop = 0;
     render();
   }
 };
@@ -343,7 +369,16 @@ $("#confirmClear").onclick = () => {
   clearDialog.close();
   void control("clear", null);
 };
-$("#prioritize").onclick = () => void control("prioritize", selected.id);
+$("#prioritize").onclick = async () => {
+  const button = $<HTMLButtonElement>("#prioritize");
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await control("prioritize", selected.id);
+  } finally {
+    button.disabled = false;
+  }
+};
 $("#recycle").onclick = async () => {
   try {
     await invoke("recycle_download", { id: selected.id });
@@ -373,6 +408,16 @@ $("#details").onclick = () => {
           .join(" · ")
       : null,
     m.error,
+    !m.private && m.first_progress_ms != null
+      ? "Do início da tarefa ao primeiro progresso · " +
+        m.first_progress_ms +
+        " ms"
+      : null,
+    !m.private && m.first_progress_ms != null
+      ? m.cache_hit
+        ? "Análise reutilizada"
+        : "Análise feita ao iniciar"
+      : null,
     m.state === "active" ? "Limite global · " + globalRate() : null,
     m.private ? "Modo incógnito" : null,
     m.metadata ? "Inclusão de metadados ativada" : null,
@@ -535,7 +580,55 @@ function formats() {
 format.onchange = qualities;
 const photo = $<HTMLImageElement>("#photo");
 photo.onerror = () => (photo.hidden = true);
-function analyze() {
+let early: { url: string; promise: Promise<Preview> } | undefined;
+let prepareTimer: number;
+function prepareLink() {
+  const value = url.value.trim();
+  clearTimeout(prepareTimer);
+  if (early?.url === value) return;
+  if (early && isTauri()) void invoke("cancel_analysis");
+  early = undefined;
+  if (!isTauri() || !value || needsBatch(value)) return;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return;
+  }
+  const id =
+    parsed.hostname === "youtu.be"
+      ? parsed.pathname.slice(1)
+      : parsed.searchParams.get("v") || parsed.pathname.split("/")[2];
+  if (
+    !/^[\w-]{11}$/.test(id || "") ||
+    ![
+      "youtube.com",
+      "m.youtube.com",
+      "www.youtube.com",
+      "music.youtube.com",
+      "youtu.be",
+    ].includes(parsed.hostname)
+  )
+    return;
+  prepareTimer = window.setTimeout(() => {
+    if (
+      options.open ||
+      url.value.trim() !== value ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    const promise = invoke<Preview>("analyze_link", { url: value });
+    const entry = { url: value, promise };
+    early = entry;
+    // Only share the in-flight request. Completed results use the bounded Rust cache.
+    const release = () => {
+      if (early === entry) early = undefined;
+    };
+    void promise.then(release, release);
+  }, 0);
+}
+url.oninput = prepareLink;
+function analyze(delay = 300) {
   const generation = ++analysis;
   clearTimeout(debounce);
   problem();
@@ -570,7 +663,9 @@ function analyze() {
     try {
       if (!isTauri())
         throw new Error("Abra a versão para Windows para consultar o YouTube.");
-      const data = await invoke<Preview>("analyze_link", { url: value });
+      const data = await (early?.url === value
+        ? early.promise
+        : invoke<Preview>("analyze_link", { url: value }));
       if (generation !== analysis) return;
       if (data.playlist) {
         void batch(value, true);
@@ -605,9 +700,9 @@ function analyze() {
         $("#cover").classList.remove("loading");
       }
     }
-  }, 350);
+  }, delay);
 }
-$("#retry").onclick = analyze;
+$("#retry").onclick = () => analyze(0);
 function setFolder(path: string) {
   $("#directory").textContent = path;
   $("#choose").title = path;
@@ -661,7 +756,7 @@ async function showOptions() {
     : "Novo download";
   picked = false;
   options.showModal();
-  analyze();
+  analyze(0);
   link.focus();
 }
 options.onclose = () => {
@@ -677,8 +772,10 @@ $("#paste").onclick = async () => {
   try {
     const value = await navigator.clipboard.readText();
     if (/\s/.test(value.trim())) void batch(value.trim(), true);
-    else if (value.trim()) url.value = value.trim();
-    else notify("Área de transferência vazia.");
+    else if (value.trim()) {
+      url.value = value.trim();
+      prepareLink();
+    } else notify("Área de transferência vazia.");
   } catch {
     notify("Use Ctrl+V ou ⌘V para colar o link.");
   }
@@ -689,9 +786,9 @@ $("#add").onsubmit = (e) => {
   void showOptions();
 };
 $("#cancel").onclick = () => options.close();
-link.oninput = () => {
+link.oninput = (event) => {
   format.replaceChildren();
-  analyze();
+  analyze((event as InputEvent).inputType === "insertFromPaste" ? 0 : 300);
 };
 $("#options").onsubmit = async (e) => {
   e.preventDefault();

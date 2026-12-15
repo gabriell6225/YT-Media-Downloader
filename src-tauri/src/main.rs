@@ -15,6 +15,16 @@ mod ipc {
     };
     use tauri::{Manager, State};
     use tauri_plugin_opener::OpenerExt;
+    async fn blocking<T: Send + 'static>(
+        queue: State<'_, Queue>,
+        work: impl FnOnce(Queue) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let q = queue.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || work(q))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
     #[tauri::command]
     async fn analyze_link(
         url: String,
@@ -30,15 +40,15 @@ mod ipc {
         queue.preview.cancel()
     }
     #[tauri::command]
-    fn load_settings(
+    async fn load_settings(
         legacy: serde_json::Value,
         queue: State<'_, Queue>,
     ) -> Result<(Settings, Settings), String> {
-        queue.load_settings(legacy)
+        blocking(queue, move |q| q.load_settings(legacy)).await
     }
     #[tauri::command]
-    fn save_settings(settings: Settings, queue: State<'_, Queue>) -> Result<(), String> {
-        queue.save_settings(settings)
+    async fn save_settings(settings: Settings, queue: State<'_, Queue>) -> Result<(), String> {
+        blocking(queue, move |q| q.save_settings(settings)).await
     }
     #[tauri::command]
     fn clear_picked(queue: State<'_, Queue>) {
@@ -58,18 +68,21 @@ mod ipc {
         Ok(path)
     }
     #[tauri::command]
-    fn open_folder(
+    async fn open_folder(
         app: tauri::AppHandle,
         id: Option<u64>,
         queue: State<'_, Queue>,
     ) -> Result<(), String> {
-        let dir = queue.destination(id)?;
-        if !dir.is_dir() {
-            return Err("Pasta não encontrada.".into());
-        }
-        app.opener()
-            .open_path(dir.to_string_lossy().to_string(), None::<&str>)
-            .map_err(|e| e.to_string())
+        blocking(queue, move |q| {
+            let dir = q.destination(id)?;
+            if !dir.is_dir() {
+                return Err("Pasta não encontrada.".into());
+            }
+            app.opener()
+                .open_path(dir.to_string_lossy().to_string(), None::<&str>)
+                .map_err(|e| e.to_string())
+        })
+        .await
     }
     #[tauri::command]
     async fn recycle_download(id: u64, queue: State<'_, Queue>) -> Result<(), String> {
@@ -80,8 +93,10 @@ mod ipc {
     }
 
     #[tauri::command]
-    fn parse_links(text: String) -> Result<crate::batch::Links, String> {
-        crate::batch::parse(&text)
+    async fn parse_links(text: String) -> Result<crate::batch::Links, String> {
+        tauri::async_runtime::spawn_blocking(move || crate::batch::parse(&text))
+            .await
+            .map_err(|e| e.to_string())?
     }
 
     #[tauri::command]
@@ -97,34 +112,37 @@ mod ipc {
     }
 
     #[tauri::command]
-    pub fn start_download(
+    pub async fn start_download(
         request: Request,
         use_picked: Option<bool>,
         queue: State<'_, Queue>,
     ) -> Result<u64, String> {
-        if use_picked == Some(true) {
-            let path = queue
-                .picked
-                .lock()
-                .unwrap()
-                .last()
-                .cloned()
-                .ok_or("Escolha uma pasta.")?;
-            return queue.add_in(request, path);
-        }
-        queue.add(request)
+        blocking(queue, move |queue| {
+            if use_picked == Some(true) {
+                let path = queue
+                    .picked
+                    .lock()
+                    .unwrap()
+                    .last()
+                    .cloned()
+                    .ok_or("Escolha uma pasta.")?;
+                return queue.add_in(request, path);
+            }
+            queue.add(request)
+        })
+        .await
     }
     #[tauri::command]
-    pub fn list_downloads(queue: State<'_, Queue>) -> Vec<Media> {
-        queue.list()
+    pub async fn list_downloads(queue: State<'_, Queue>) -> Result<Vec<Media>, String> {
+        blocking(queue, |q| Ok(q.list())).await
     }
     #[tauri::command]
-    pub fn control_download(
+    pub async fn control_download(
         id: Option<u64>,
         action: Action,
         queue: State<'_, Queue>,
     ) -> Result<(), String> {
-        queue.control(id, action)
+        blocking(queue, move |q| q.control(id, action)).await
     }
     pub fn run() {
         tauri::Builder::default()

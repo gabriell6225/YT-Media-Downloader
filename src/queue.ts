@@ -4,6 +4,8 @@ export interface Media {
   id: number;
   private: boolean;
   priority: boolean;
+  first_progress_ms?: number | null;
+  cache_hit?: boolean;
   metadata: boolean;
   destination: string;
   title: string;
