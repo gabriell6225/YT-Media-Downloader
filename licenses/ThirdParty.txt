@@ -1,10 +1,10 @@
-YT-Media-Downloader 0.6.5
+YT-Media-Downloader 0.7.0
 The following independent applications are distributed without changes.
 
 yt-dlp 2026.12.06 Windows x64
 https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06
 Source and build instructions: https://github.com/yt-dlp/yt-dlp/tree/2026.12.06
-See yt-dlp.txt for core source. The standalone executable includes components
+See yt-dlp.txt for core source. The unpacked Windows distribution includes components
 under GPLv3 and other licenses. See GPL-3.txt and upstream licensing notes.
 
 FFmpeg and FFprobe n9.1-34-g0cad0744d7 Windows x64 shared LGPL from FFmpeg-Builds, 2026-12-11.

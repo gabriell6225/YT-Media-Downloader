@@ -1,14 +1,15 @@
-# YT-Media-Downloader 0.6.5
+# YT-Media-Downloader 0.7.0
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Desempenho na v0.6.5
+## Desempenho na v0.7.0
 
 - Ao inserir um link completo de vídeo na barra principal, o aplicativo já consulta o YouTube. Abrir Novo download aproveita a consulta em andamento. O download só começa após confirmação.
-- Com a fila ocupada, o aplicativo pode consultar os formatos dos próximos dois vídeos em espera, um por vez. A preparação automática ignora itens em modo incógnito. Assim como a prévia, essas consultas ficam fora do limite de transferência de mídia.
-- As análises ficam em memória. A prévia e a preparação da fila reutilizam até seis resultados cada por até dois minutos. Se a preparação falhar ou o resultado expirar, o download faz a consulta normal ao iniciar.
-- O controle da fila roda fora da thread da janela. O aplicativo aplica a prioridade e salva a alteração em segundo plano. A lista atualiza só os cartões alterados e, acima de 40 itens, mantém na tela apenas os cartões visíveis e os próximos da área de rolagem.
-- Em Detalhes, confira o tempo do início da tarefa até o primeiro progresso informado pelo yt-dlp e se a análise foi reutilizada. Esse tempo exclui a espera na fila e a prévia anterior. A medição não é feita em tarefas privadas.
+- O instalador usa a distribuição oficial descompactada do yt-dlp para Windows. Seus componentes são instalados em tools, sem extrair novamente o pacote a cada consulta. O Actions compara cinco execuções de `--version` para cada distribuição da mesma versão do yt-dlp.
+- Com a fila ocupada, o aplicativo prepara até dois, quatro ou seis vídeos comuns em espera, conforme a quantidade de transferências simultâneas configurada. Há uma consulta de fila por vez, ou até duas a partir de três transferências simultâneas. A prévia manual é independente. As consultas ficam fora do limite de transferência de mídia.
+- Ao priorizar um vídeo comum ainda em espera, a fila reaproveita a consulta em andamento ou dá preferência à nova consulta. Os downloads ativos mantêm as vagas até a análise ficar pronta. Se a consulta prioritária falhar, os outros continuam e o item pode ser tentado novamente. Um erro ou consulta lenta suspende novas consultas especulativas por um minuto. O modo incógnito não participa da preparação automática.
+- A prévia guarda até seis análises por dois minutos e a fila até dez por no máximo 15 minutos, com limite de 24 MiB de JSON por cache em memória. A fila usa a expiração mais próxima informada nas URLs, com margem de um minuto. Sem esse dado, mantém dois minutos. Os dois primeiros candidatos podem ser renovados perto do vencimento. Há no máximo duas tentativas automáticas por item em espera. Em falha de URL ou formato antes de receber a mídia, o aplicativo pode refazer uma vez a análise no download.
+- Em Detalhes, acompanhe a espera e copie as medições de uma tarefa comum depois do primeiro progresso. A consulta anterior pode se sobrepor à espera. Os tempos até cada marco, contados a partir da prioridade ou da vaga, são cumulativos. O primeiro progresso é o primeiro evento com bytes positivos. A cópia exclui identificação da mídia, URL, pastas, erros brutos e títulos. [Prompt para interpretar os resultados](PROMPT-DESEMPENHO.md).
 
 ## Rede, prioridade e privacidade
 
