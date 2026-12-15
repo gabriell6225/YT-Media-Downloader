@@ -1,9 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { needsBatch, expand, prepare, applyGroup, requests } from "../src/batch-model.ts";
+import {
+  needsBatch,
+  expand,
+  prepare,
+  applyGroup,
+  requests,
+} from "../src/batch-model.ts";
 
-const defaults = { sound: false, video: "MP4", quality: "1080p", audio: "MP3", bitrate: "192 kbps" };
-const playlist = "https://youtube.com/playlist?list=PLDi3BgFShKRyoEW2eyKAtV790PSGNVlzM&si=Ssfm9VhImz1teaan";
+const defaults = {
+  sound: false,
+  video: "MP4",
+  quality: "1080p",
+  audio: "MP3",
+  bitrate: "192 kbps",
+};
+const playlist =
+  "https://youtube.com/playlist?list=PLDi3BgFShKRyoEW2eyKAtV790PSGNVlzM&si=Ssfm9VhImz1teaan";
 const video = "https://www.youtube.com/watch?v=abcdefghijk";
 const music = "https://music.youtube.com/watch?v=1234567890A";
 
@@ -22,17 +35,23 @@ test("selection persists, overrides apply only to checked playable items", () =>
     { id: "1234567890A", title: "Segundo", available: true },
     { id: "1234567890B", title: "Terceiro", available: true },
   ]);
-  const { items, duplicates } = prepare([...candidates, ...expand(video)], defaults);
+  const { items, duplicates } = prepare(
+    [...candidates, ...expand(video)],
+    defaults,
+  );
   assert.equal(duplicates, 1);
   items[3].checked = false;
   applyGroup(items, "MP4", "720p");
   items[2].quality = "480p";
   assert.equal(items[3].quality, "1080p");
-  const result = requests(items, 1024);
-  assert.deepEqual(result.map(x => x.request.quality), ["720p", "480p"]);
+  const result = requests(items, true);
+  assert.deepEqual(
+    result.map((x) => x.request.quality),
+    ["720p", "480p"],
+  );
   assert.equal(result[0].request.url, video);
-  assert.equal(result[1].request.limit, 1024);
-  assert.ok(result.every(x => !x.request.url.includes("list=")));
+  assert.equal(result[1].request.private, true);
+  assert.ok(result.every((x) => !x.request.url.includes("list=")));
 });
 
 test("mixed links preserve audio-only rules and Original", () => {
@@ -41,7 +60,11 @@ test("mixed links preserve audio-only rules and Original", () => {
   assert.equal(items[1].format, "MP3");
   assert.equal(items[1].quality, "192 kbps");
   applyGroup(items, "Original", "Original");
-  assert.ok(requests(items, 0).every(x => x.request.quality === "Original"));
-  items.forEach(row => { row.checked = false; });
-  assert.deepEqual(requests(items, 0), []);
+  assert.ok(
+    requests(items, false).every((x) => x.request.quality === "Original"),
+  );
+  items.forEach((row) => {
+    row.checked = false;
+  });
+  assert.deepEqual(requests(items, false), []);
 });

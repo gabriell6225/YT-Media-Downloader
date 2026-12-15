@@ -34,6 +34,9 @@ import {
   Trash2,
   ListMinus,
   ListChecks,
+  ListX,
+  Gauge,
+  ChevronsUp,
   RefreshCw,
   Download,
   CirclePause,
@@ -49,6 +52,9 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
 const input = (id: string) => $<HTMLInputElement>(id);
 const icons = {
   ListChecks,
+  ListX,
+  Gauge,
+  ChevronsUp,
   Music2,
   Download,
   Settings,
@@ -102,7 +108,32 @@ async function openDownloads(id: number | null = null) {
 }
 $("#folder").onclick = () => openDownloads();
 
+let incognito = false;
+const privateMode = $("#privateMode");
+privateMode.onclick = () => {
+  incognito = !incognito;
+  privateMode.setAttribute("aria-pressed", String(incognito));
+  privateMode.title = (incognito ? "Desativar" : "Ativar") + " modo incógnito";
+  $("#privateMode span").hidden = $("#privateNote").hidden = !incognito;
+  if (!incognito) notify("Novos downloads voltarão ao histórico.");
+};
 const ready = initPreferences(notify);
+document.addEventListener("preferencesChanged", () => {
+  render();
+  void sync();
+});
+function globalRate() {
+  return preferences.bandwidth
+    ? (preferences.bandwidth / 125000).toLocaleString("pt-BR", {
+        maximumSignificantDigits: 5,
+      }) + " Mbps"
+    : "Sem limite";
+}
+function speed(mb: number) {
+  return mb > 0 && mb < 1
+    ? decimal(mb * 1000) + " kB/s"
+    : decimal(mb) + " MB/s";
+}
 let queue: Media[] = [];
 let filter: Filter = "all";
 let selected: Media;
@@ -129,7 +160,7 @@ function metrics(m: Media) {
     ? icon(CirclePause) + "Pausado"
     : loading
       ? m.phase
-      : icon(ArrowDown) + decimal(m.speed) + " MB/s";
+      : icon(ArrowDown) + speed(m.speed);
   return `<div class="track"><div style="width:${m.percent}%"></div></div>
     <div class="metrics">
       <b>${Math.floor(m.percent)}%</b>
@@ -152,7 +183,7 @@ function row(m: Media) {
     <div class="thumb">${m.thumbnail ? `<img src="${escapeText(m.thumbnail)}" referrerpolicy="no-referrer" alt=""><small>${escapeText(m.duration || "")}</small>` : icon(mediaIcon)}</div>
     <div class="content">
       <h3 title="${escapeText(m.title)}">${escapeText(m.title)}</h3>
-      <div class="meta"><span>${escapeText(m.channel)}</span><span class="dot"></span>
+      <div class="meta">${m.priority ? '<b class="flag">Prioridade</b>' : ""}${m.private ? '<b class="flag private">Incógnito</b>' : ""}<span>${escapeText(m.channel)}</span><span class="dot"></span>
         <span class="tag">${icon(mediaIcon)} ${m.format}</span><span class="quality">${m.quality}</span>
       </div>
       <div class="progress">${metrics(m)}</div>
@@ -177,6 +208,7 @@ function render() {
     )
     .join("");
   const active = queue.filter((m) => m.state === "active");
+  $("#clearDone").hidden = !queue.some((m) => m.state === "done");
   pauseAll.disabled = !queue.some(
     (m) => m.state === "active" || m.state === "paused",
   );
@@ -195,9 +227,9 @@ function render() {
   list.innerHTML =
     visible.map(row).join("") ||
     `<div class="empty">${icon(query.value ? Search : Download)}${query.value ? "Nenhum resultado encontrado" : queue.length ? "Nenhum download nesta lista" : "Cole um link para começar"}</div>`;
-  const count = active.length;
+  const count = active.filter((m) => m.phase !== "Na fila").length;
   $("#status").innerHTML =
-    `<span class="light ${count ? "on" : ""}"></span>${count === 1 ? "1 download ativo" : count + " downloads ativos"}<span class="divider"></span>${icon(ArrowDown)}${decimal(active.reduce((sum, m) => sum + m.speed, 0))} MB/s`;
+    `<span class="light ${count ? "on" : ""}"></span>${count === 1 ? "1 download ativo" : count + " downloads ativos"}<span class="divider"></span>${icon(ArrowDown)}${speed(active.reduce((sum, m) => sum + m.speed, 0))}${preferences.bandwidth ? '<span class="divider"></span><span class="ceiling">Limite global · ' + globalRate() + "</span>" : ""}`;
 }
 let revision = 0;
 async function refresh() {
@@ -222,11 +254,12 @@ async function sync() {
     pending = window.setTimeout(sync, 500);
 }
 async function control(
-  action: "pause" | "resume" | "remove",
+  action: "pause" | "resume" | "remove" | "prioritize" | "clear",
   id: number | null,
 ) {
   try {
     await invoke("control_download", { id, action });
+    if (action === "prioritize" && !selected?.priority) $("main").scrollTop = 0;
     await sync();
   } catch (e) {
     notify(String(e));
@@ -258,6 +291,7 @@ function search(open: boolean) {
 $("#search").onclick = () => search(true);
 $("#clear").onclick = () => search(false);
 query.oninput = render;
+let menuScroll = 0;
 list.onclick = (e) => {
   const btn = (e.target as Element).closest("button");
   if (!btn) return;
@@ -270,7 +304,12 @@ list.onclick = (e) => {
   } else {
     const close = selected === m && !menu.hidden;
     selected = m;
+    $("#prioritize").hidden = m.state !== "active";
+    $("#prioritize span").textContent = m.priority
+      ? "Remover prioridade"
+      : "Priorizar";
     $("#recycle").hidden = m.state !== "done";
+    menuScroll = $("main").scrollTop;
     menu.hidden = close;
     const rect = btn.getBoundingClientRect();
     menu.style.right = innerWidth - rect.right + "px";
@@ -283,7 +322,9 @@ list.onclick = (e) => {
 document.addEventListener("click", (e) => {
   if (!(e.target as Element).closest(".more")) menu.hidden = true;
 });
-$("main").onscroll = () => (menu.hidden = true);
+$("main").onscroll = () => {
+  if ($("main").scrollTop !== menuScroll) menu.hidden = true;
+};
 document.onkeydown = (e) => {
   if (document.querySelector("dialog[open]")) return;
   if (e.key === "Escape") {
@@ -295,6 +336,14 @@ document.onkeydown = (e) => {
     search(true);
   }
 };
+const clearDialog = $<HTMLDialogElement>("#clearDialog");
+$("#clearDone").onclick = () => clearDialog.showModal();
+$("#keepDone").onclick = () => clearDialog.close();
+$("#confirmClear").onclick = () => {
+  clearDialog.close();
+  void control("clear", null);
+};
+$("#prioritize").onclick = () => void control("prioritize", selected.id);
 $("#recycle").onclick = async () => {
   try {
     await invoke("recycle_download", { id: selected.id });
@@ -324,7 +373,9 @@ $("#details").onclick = () => {
           .join(" · ")
       : null,
     m.error,
-    m.limit ? m.limit + " KiB/s" : "Sem limite de velocidade",
+    m.state === "active" ? "Limite global · " + globalRate() : null,
+    m.private ? "Modo incógnito" : null,
+    m.metadata ? "Inclusão de metadados ativada" : null,
     m.file || m.destination,
     m.completed > 1 ? m.completed + " arquivos" : null,
   ]
@@ -338,8 +389,7 @@ const url = input("#url"),
 const options = $<HTMLDialogElement>("dialog");
 const format = $<HTMLSelectElement>("#format"),
   quality = $<HTMLSelectElement>("#quality");
-const submit = $<HTMLButtonElement>("#submit"),
-  limit = input("#limit");
+const submit = $<HTMLButtonElement>("#submit");
 let advanced = false,
   exact: ReturnType<typeof setupTracks>;
 function destination(sound: boolean) {
@@ -581,7 +631,7 @@ async function batch(source: string, auto: boolean) {
       options.close();
     });
   }
-  openBatch(source, auto, (count) => {
+  openBatch(source, auto, incognito, (count) => {
     url.value = "";
     filter = "all";
     search(false);
@@ -606,7 +656,9 @@ async function showOptions() {
   advanced = preferences.advanced;
   link.value = url.value.trim();
   format.replaceChildren();
-  limit.value = preferences.limit ? String(preferences.limit) : "";
+  $("#options h2").textContent = incognito
+    ? "Novo · Incógnito"
+    : "Novo download";
   picked = false;
   options.showModal();
   analyze();
@@ -647,7 +699,7 @@ $("#options").onsubmit = async (e) => {
   if (submit.disabled) return;
   const request = {
     ...(exact ? exact() : { format: format.value, quality: quality.value }),
-    limit: Number(limit.value || 0),
+    private: incognito,
   };
   submit.disabled = true;
   try {
@@ -669,4 +721,8 @@ $("#options").onsubmit = async (e) => {
   }
 };
 render();
-if (isTauri()) void sync();
+if (isTauri())
+  void ready.then(() => {
+    render();
+    return sync();
+  });

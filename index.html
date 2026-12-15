@@ -11,6 +11,26 @@
     <header data-tauri-drag-region>
       <img src="/logo.svg" alt="" width="28" height="28" />
       <strong>YT-Media-Downloader</strong>
+      <button
+        id="privateMode"
+        title="Ativar modo incógnito"
+        aria-pressed="false"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        >
+          <path d="M6 10 8.5 3.5 12 4.5 15.5 3.5 18 10M2 11h20" />
+          <circle cx="6.5" cy="17.5" r="3.5" />
+          <circle cx="17.5" cy="17.5" r="3.5" />
+          <path d="M10 17q2-2 4 0" /></svg
+        ><span hidden>Incógnito</span>
+      </button>
       <button id="settings" title="Configurações">
         <i data-icon="Settings"></i>
       </button>
@@ -26,6 +46,12 @@
     <main>
       <div class="container">
         <h1>Downloads</h1>
+        <div id="privateNote" hidden>
+          <strong>Modo incógnito</strong>
+          Novos downloads ficam fora do histórico salvo. Ao fechar, arquivos
+          concluídos permanecem e tarefas privadas incompletas são descartadas.
+          O YouTube e sua rede ainda podem ver a atividade.
+        </div>
         <form id="add">
           <div class="url field">
             <i data-icon="Link2"></i>
@@ -40,12 +66,26 @@
               <i data-icon="Clipboard"></i><span>Colar</span>
             </button>
           </div>
-          <button id="bulk" type="button" title="Colar vários links ou importar .txt"><i data-icon="ListChecks"></i>Em lote</button>
+          <button
+            id="bulk"
+            type="button"
+            title="Colar vários links ou importar .txt"
+          >
+            <i data-icon="ListChecks"></i>Em lote
+          </button>
           <button class="primary"><i data-icon="Plus"></i>Novo download</button>
         </form>
         <section id="toolbar" aria-label="Filtrar downloads">
           <nav></nav>
           <div id="tools">
+            <button
+              id="clearDone"
+              title="Limpar concluídos da lista"
+              aria-label="Limpar concluídos da lista"
+              hidden
+            >
+              <i data-icon="ListX"></i>
+            </button>
             <button id="search" title="Pesquisar downloads">
               <i data-icon="Search"></i>
             </button>
@@ -155,20 +195,6 @@
               ><span>Alterar</span>
             </button>
           </div>
-          <label id="band"
-            >Limite de velocidade por download
-            <div>
-              <input
-                id="limit"
-                type="number"
-                placeholder="Sem limite"
-                min="1"
-                max="1048576"
-                step="1"
-                inputmode="numeric"
-              /><span>KiB/s</span>
-            </div>
-          </label>
         </div>
         <p id="hint"></p>
         <div id="problem" role="alert" hidden></div>
@@ -176,10 +202,24 @@
       </form>
     </dialog>
     <div id="menu" hidden>
+      <button id="prioritize">
+        <i data-icon="ChevronsUp"></i><span>Priorizar</span>
+      </button>
       <button id="details"><i data-icon="Info"></i>Detalhes</button>
       <button id="recycle"><i data-icon="Trash2"></i>Enviar à Lixeira</button>
       <button id="remove"><i data-icon="ListMinus"></i>Remover da lista</button>
     </div>
+    <dialog id="clearDialog" aria-labelledby="clearTitle">
+      <h2 id="clearTitle">Limpar todos os concluídos?</h2>
+      <p>
+        Os arquivos continuarão nas suas pastas. Downloads ativos, pausados e
+        com falha permanecerão na lista.
+      </p>
+      <div class="actions">
+        <button id="keepDone">Cancelar</button
+        ><button id="confirmClear" class="primary">Limpar lista</button>
+      </div>
+    </dialog>
     <dialog id="info">
       <div class="heading">
         <h2>Detalhes</h2>
@@ -197,6 +237,7 @@
         <aside aria-label="Categorias">
           <button><i data-icon="Settings"></i>Geral</button>
           <button><i data-icon="FolderOpen"></i>Downloads</button>
+          <button><i data-icon="Gauge"></i>Rede</button>
           <button><i data-icon="Video"></i>Vídeo</button>
           <button><i data-icon="Music2"></i>Áudio</button>
           <button><i data-icon="Info"></i>Sobre</button>
@@ -261,20 +302,57 @@
               </button>
             </div>
             <div class="card">
-              <h4>Velocidade</h4>
-              <label
-                >Limite por download (KiB/s)<input
-                  type="number"
-                  min="1"
-                  step="1"
-                  max="1048576"
-                  placeholder="Sem limite"
-                  id="prefLimit"
-              /></label>
+              <h4>Metadados</h4>
+              <label class="check"
+                ><input id="metadata" type="checkbox" />Incluir artista, álbum e
+                capa</label
+              >
               <p>
-                1024 KiB/s equivalem a 1 MiB/s. Deixe em branco para usar a
-                banda disponível.
+                Usa as informações disponíveis no YouTube para novos vídeos e
+                músicas. WebM recebe apenas texto. O áudio Original fica
+                intacto.
               </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Rede</h2>
+            <p>As mudanças valem para a fila inteira assim que você salvar.</p>
+            <div class="card">
+              <h4>Velocidade global</h4>
+              <div class="pair">
+                <label
+                  >Limite total (Mbps)<input
+                    type="number"
+                    min="0.008192"
+                    max="8589.934592"
+                    step="any"
+                    placeholder="Sem limite"
+                    id="prefLimit"
+                /></label>
+                <label
+                  >Downloads simultâneos<select id="parallel">
+                    <option>1</option>
+                    <option>2</option>
+                    <option>3</option>
+                    <option>4</option>
+                  </select></label
+                >
+              </div>
+              <div id="split" aria-hidden="true"></div>
+              <p id="shareExample" aria-live="polite"></p>
+              <p>
+                Deixe o limite em branco para usar toda a banda disponível. 1
+                Mbps equivale a 125 kB/s.
+              </p>
+            </div>
+            <div class="card">
+              <h4>Prioridade</h4>
+              <p>
+                No menu de um download, escolha Priorizar. Ele passa para o
+                início da fila e, com o limite ativo, recebe duas cotas de
+                banda. As outras transferências recebem uma cada.
+              </p>
+              <p id="priorityExample"></p>
             </div>
           </section>
           <section hidden>
@@ -334,7 +412,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.5.0 · Candidata</h4>
+              <h4>Versão 0.6.0 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.
@@ -367,9 +445,15 @@
       </div>
       <div id="batchSource">
         <label for="links">Links do YouTube e do YouTube Music</label>
-        <textarea id="links" placeholder="Cole vídeos ou playlists, um link por linha" spellcheck="false"></textarea>
+        <textarea
+          id="links"
+          placeholder="Cole vídeos ou playlists, um link por linha"
+          spellcheck="false"
+        ></textarea>
         <div class="batchLine">
-          <button id="fileOpen"><i data-icon="FolderOpen"></i>Importar .txt</button>
+          <button id="fileOpen">
+            <i data-icon="FolderOpen"></i>Importar .txt
+          </button>
           <input type="file" id="textFile" accept=".txt,text/plain" hidden />
           <small>Texto em UTF-8 · até 1 MiB</small>
         </div>
@@ -381,7 +465,10 @@
         </div>
         <div id="batchPresets" class="batchLine">
           <label>Formato<select id="groupFormat"></select></label>
-          <label><span id="groupLabel">Resolução máxima</span><select id="groupQuality"></select></label>
+          <label
+            ><span id="groupLabel">Resolução máxima</span
+            ><select id="groupQuality"></select
+          ></label>
           <button id="applyGroup">Aplicar aos marcados</button>
         </div>
         <div class="batchLine" id="batchTools">
@@ -391,11 +478,13 @@
         </div>
         <div id="batchRows"></div>
         <div id="batchPages" class="batchLine" hidden>
-          <button id="prevPage">Anterior</button><small id="pageNumber"></small><button id="nextPage">Próxima</button>
+          <button id="prevPage">Anterior</button><small id="pageNumber"></small
+          ><button id="nextPage">Próxima</button>
         </div>
         <div id="batchDest" class="batchLine">
-          <button id="batchFolder" title="Escolher uma pasta para o lote"><i data-icon="FolderOpen"></i><span></span></button>
-          <label>KiB/s por download<input id="batchLimit" type="number" min="1" max="1048576" step="1" placeholder="Sem limite" /></label>
+          <button id="batchFolder" title="Escolher uma pasta para o lote">
+            <i data-icon="FolderOpen"></i><span></span>
+          </button>
         </div>
       </div>
       <p id="batchMessage" role="status" hidden></p>
@@ -403,7 +492,9 @@
         <button id="backToLinks" hidden>Editar links</button>
         <button id="batchCancel">Cancelar</button>
         <button class="primary" id="inspectBatch">Analisar links</button>
-        <button class="primary" id="startBatch" hidden>Baixar selecionados</button>
+        <button class="primary" id="startBatch" hidden>
+          Baixar selecionados
+        </button>
       </div>
     </dialog>
     <div id="toast" role="status" hidden></div>

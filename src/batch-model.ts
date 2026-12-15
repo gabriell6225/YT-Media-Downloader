@@ -11,8 +11,23 @@ export type Item = Candidate & {
   format: string;
   quality: string;
 };
-type Defaults = { sound: boolean; audio: string; bitrate: string; video: string; quality: string };
-export const resolutions = ["4K", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p"];
+type Defaults = {
+  sound: boolean;
+  audio: string;
+  bitrate: string;
+  video: string;
+  quality: string;
+};
+export const resolutions = [
+  "4K",
+  "1440p",
+  "1080p",
+  "720p",
+  "480p",
+  "360p",
+  "240p",
+  "144p",
+];
 export const videos = ["MP4", "WEBM", "MKV"];
 
 export function needsBatch(value: string) {
@@ -29,7 +44,9 @@ export function expand(url: string, entries?: Entry[]): Candidate[] {
   const source = new URL(url);
   const music = source.hostname === "music.youtube.com";
   const id = source.searchParams.get("v") || "";
-  const rows = entries ?? [{ id, title: "", channel: "", seconds: null, available: !!id }];
+  const rows = entries ?? [
+    { id, title: "", channel: "", seconds: null, available: !!id },
+  ];
   return rows.map((row) => ({
     ...row,
     music,
@@ -53,7 +70,12 @@ export function prepare(rows: Candidate[], defaults: Defaults) {
       ...row,
       checked: row.available,
       format,
-      quality: format === "Original" ? "Original" : audio ? defaults.bitrate : defaults.quality,
+      quality:
+        format === "Original"
+          ? "Original"
+          : audio
+            ? defaults.bitrate
+            : defaults.quality,
     });
   }
   return { items, duplicates };
@@ -73,9 +95,16 @@ export function applyGroup(items: Item[], format: string, quality: string) {
   return skipped;
 }
 
-export function requests(items: Item[], limit: number) {
-  return items.filter((row) => row.checked && row.available).map((row) => ({
-    request: { url: row.url, format: row.format, quality: row.quality, limit },
-    title: row.title || row.id,
-  }));
+export function requests(items: Item[], privateMode: boolean) {
+  return items
+    .filter((row) => row.checked && row.available)
+    .map((row) => ({
+      request: {
+        url: row.url,
+        format: row.format,
+        quality: row.quality,
+        private: privateMode,
+      },
+      title: row.title || row.id,
+    }));
 }

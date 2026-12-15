@@ -141,6 +141,7 @@ impl Probe {
                 "--ignore-config",
                 "--no-plugin-dirs",
                 "--no-warnings",
+                "--no-cache-dir",
                 "--no-color",
                 "--encoding",
                 "utf-8",

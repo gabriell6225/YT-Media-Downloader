@@ -1,7 +1,7 @@
 name: Windows x64 candidate
 on:
   push:
-    branches: [main, candidate/v0.5.0]
+    branches: [main, candidate/v0.6.0]
   workflow_dispatch:
 
 permissions:
@@ -77,7 +77,7 @@ jobs:
           New-Item -ItemType Directory -Force artifacts | Out-Null
           $report = "artifacts/report.md"
           Copy-Item HOMOLOGACAO.md artifacts/
-          "# v0.5.0 - Windows x64 - candidata a homologação manual" | Set-Content $report
+          "# v0.6.0 - Windows x64 - candidata a homologação manual" | Set-Content $report
           "Commit $env:GITHUB_SHA - $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" | Add-Content $report
           $results = $env:OUTCOMES | ConvertFrom-Json -AsHashtable
           foreach ($id in 'host','frontend','tools','fmt','check','lint','tests','build','install','external') {
@@ -100,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: YT-Media-Downloader-0.5.0-candidate-windows-x64
+          name: YT-Media-Downloader-0.6.0-candidate-windows-x64
           path: artifacts/
           if-no-files-found: error
           retention-days: 14

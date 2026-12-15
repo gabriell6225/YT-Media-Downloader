@@ -5,6 +5,7 @@ fn request() -> Request {
         format: "MP3".into(),
         quality: "192 kbps".into(),
         limit: 0,
+        private: false,
         selection: None,
     }
 }
@@ -551,4 +552,200 @@ fn batch_rolls_back_and_preserves_individual_quality() {
     assert_eq!(items[1].request.quality, "128 kbps");
     fs::remove_dir_all(base.folder).unwrap();
     fs::remove_dir_all(state).unwrap();
+}
+
+#[test]
+fn migrate_kib_per_task_to_one_shared_budget() {
+    let root = temp();
+    let settings = serde_json::json!({"version":1,"advanced":true,"sound":false,"video":"MP4","audio":"AAC","quality":"720p","bitrate":"128 kbps","limit":1024,"folder":root,"audioFolder":null});
+    fs::write(root.join("settings.json"), settings.to_string()).unwrap();
+    let q = Queue::restore(tools(), root.clone(), root.clone()).unwrap();
+    let (s, _) = q.load_settings(serde_json::Value::Null).unwrap();
+    assert_eq!(s.bandwidth, 1048576);
+    assert_eq!(s.parallel, 2);
+    assert!(!s.metadata);
+    let mut bad = s.clone();
+    bad.parallel = 5;
+    assert!(q.save_settings(bad).is_err());
+    q.save_settings(s).unwrap();
+    let state = fs::read_to_string(root.join("settings.json")).unwrap();
+    assert!(state.contains("\"version\": 2"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn private_history_and_clear_only_completed() {
+    let base = fixture(false);
+    let state = temp();
+    let q = Queue::restore(tools(), base.folder.clone(), state.clone()).unwrap();
+    let mut private = request();
+    private.private = true;
+    assert!(q.add(private).is_ok());
+    assert_eq!(fs::read_to_string(state.join("queue.json")).unwrap(), "[]");
+    wait_until(|| q.list()[0].state == Status::Done);
+    let file = PathBuf::from(q.list()[0].file.clone().unwrap());
+    let mut normal = request();
+    normal.quality = "128 kbps".into();
+    let id = q.add(normal).unwrap();
+    q.control(Some(id), Action::Pause).unwrap();
+    q.shutdown();
+    assert!(file.is_file());
+    let q = Queue::restore(tools(), base.folder.clone(), state.clone()).unwrap();
+    assert_eq!(q.list().len(), 1);
+    let mut normal = request();
+    normal.quality = "320 kbps".into();
+    q.add(normal).unwrap();
+    wait_until(|| q.list()[0].state == Status::Done);
+    let done = PathBuf::from(q.list()[0].file.clone().unwrap());
+    q.control(None, Action::Clear).unwrap();
+    assert!(done.is_file() && file.is_file());
+    let remaining = Queue::restore(tools(), base.folder.clone(), state.clone())
+        .unwrap()
+        .list();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].state, Status::Paused);
+    fs::remove_dir_all(base.folder).unwrap();
+    fs::remove_dir_all(state).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn promote_queued_item_and_resume_displaced_transfer() {
+    let q = fixture(true);
+    fs::write(q.folder.join("throttle"), "").unwrap();
+    q.settings.lock().unwrap().parallel = 1;
+    let first = q.add(request()).unwrap();
+    wait_until(|| q.list()[0].received > 0.1);
+    let work = q.tasks.lock().unwrap()[0].work.clone();
+    let mut next = request();
+    next.quality = "128 kbps".into();
+    let second = q.add(next).unwrap();
+    q.control(Some(second), Action::Prioritize).unwrap();
+    wait_until(|| q.list()[0].received > 0.1);
+    assert!(q.list()[0].priority);
+    assert!(work.is_dir());
+    assert_eq!(q.list()[1].phase, "Na fila");
+    q.control(Some(second), Action::Pause).unwrap();
+    wait_until(|| q.tasks.lock().unwrap()[0].running.is_some());
+    assert_eq!(q.list()[1].id, first);
+    q.shutdown();
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn artist_album_and_cover() {
+    let q = fixture(false);
+    let cover = q.folder.join("cover.jpg");
+    assert!(std::process::Command::new(q.tools.join("ffmpeg.exe"))
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=100x100",
+            "-frames:v",
+            "1",
+            "-threads",
+            "1"
+        ])
+        .arg(&cover)
+        .status()
+        .unwrap()
+        .success());
+    let path = q.folder.join("fixture.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    data["artist"] = "Artista de teste".into();
+    data["album"] = "Disco de teste".into();
+    data["thumbnails"] =
+        serde_json::json!([{"url":url::Url::from_file_path(cover).unwrap().as_str()}]);
+    fs::write(path, data.to_string()).unwrap();
+    for enabled in [false, true] {
+        q.settings.lock().unwrap().metadata = enabled;
+        let mut r = request();
+        if enabled {
+            r.quality = "320 kbps".into();
+        }
+        q.add(r).unwrap();
+        wait_until(|| q.list()[0].state != Status::Active);
+        let m = q.list().remove(0);
+        assert_eq!(m.state, Status::Done, "{:?}", m.error);
+        let out = std::process::Command::new(q.tools.join("ffprobe.exe"))
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format_tags=artist,album:stream_disposition=attached_pic",
+                "-of",
+                "json",
+            ])
+            .arg(m.file.unwrap())
+            .output()
+            .unwrap();
+        let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            info["format"]["tags"]["album"] == "Disco de teste",
+            enabled,
+            "{info}"
+        );
+        assert_eq!(
+            info["format"]["tags"]["artist"] == "Artista de teste",
+            enabled,
+            "{info}"
+        );
+        assert_eq!(
+            info["streams"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["disposition"]["attached_pic"] == 1),
+            enabled,
+            "{info}"
+        );
+    }
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn yt_dlp_uses_task_relay_for_https_media() {
+    use std::{net::TcpListener, process::Command};
+    let root = temp();
+    let fixture = serde_json::json!({
+        "id":"abcdefghijk","title":"Teste","extractor":"generic","extractor_key":"Generic",
+        "webpage_url":"https://youtu.be/abcdefghijk",
+        "formats":[{"format_id":"140","ext":"m4a","vcodec":"none","acodec":"aac","url":"https://media.invalid/audio.m4a"}]
+    });
+    fs::write(root.join("fixture.json"), fixture.to_string()).unwrap();
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let proxy = format!("http://{}", socket.local_addr().unwrap());
+    let mut cmd: Command = request().command(&tools(), &root, &root, false, false, &proxy);
+    let mut child = cmd
+        .args(["--retries", "0", "--socket-timeout", "4"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    for _ in 0..300 {
+        if let Ok((client, _)) = socket.accept() {
+            client.set_nonblocking(false).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            BufReader::new(client).read_line(&mut line).unwrap();
+            break;
+        }
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    fs::remove_dir_all(root).unwrap();
+    assert!(line.starts_with("CONNECT media.invalid:443 "), "{line}");
 }

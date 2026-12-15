@@ -16,6 +16,7 @@ impl Queue {
         if settings.exists() {
             let prefs = serde_json::from_slice::<Settings>(&fs::read(&settings)?)
                 .ok()
+                .map(Settings::upgraded)
                 .filter(Settings::valid);
             if let Some(prefs) = prefs {
                 *q.settings.lock().unwrap() = prefs;
@@ -56,7 +57,8 @@ impl Queue {
         };
         tasks.retain(|t| {
             let m = &t.media;
-            m.destination.is_absolute()
+            !m.request.private
+                && m.destination.is_absolute()
                 && t.work.parent() == Some(m.destination.as_path())
                 && t.work
                     .file_name()
@@ -84,7 +86,10 @@ impl Queue {
         let Some(path) = &self.store else {
             return Ok(());
         };
-        let keep: Vec<_> = tasks.iter().filter(|t| !t.removed).collect();
+        let keep: Vec<_> = tasks
+            .iter()
+            .filter(|t| !t.removed && !t.media.request.private)
+            .collect();
         write(path, &serde_json::to_vec(&keep).map_err(|e| e.to_string())?)
             .map_err(|e| format!("Não foi possível salvar a fila: {e}"))
     }
