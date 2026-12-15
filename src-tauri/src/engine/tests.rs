@@ -955,3 +955,33 @@ fn priority_shares_inflight_lookup_and_preserves_download_on_failure() {
     q.shutdown();
     fs::remove_dir_all(q.folder).unwrap();
 }
+
+#[test]
+fn late_worker_cannot_overwrite_reopened_queue() {
+    let dir = temp();
+    let open = || Queue::restore(dir.clone(), dir.clone(), dir.clone()).unwrap();
+    let old = open();
+    old.shutdown();
+    let current = open();
+    let mut m = Media::new(50001, request().validate().unwrap());
+    m.destination = dir.clone();
+    m.state = Status::Paused;
+    current.tasks.lock().unwrap().push(Task {
+        media: m,
+        work: dir.join(".yt-media-50001"),
+        running: None,
+        worker: None,
+        removed: false,
+        held: false,
+        attempts: 0,
+        promoted: None,
+    });
+    current.persist_latest();
+    // Recreate the old worker finishing cleanup after the next instance saved.
+    old.persist_latest();
+    assert!(old.control(None, Action::Pause).is_err());
+    assert_eq!(open().list()[0].id, 50001);
+    current.control(Some(50001), Action::Remove).unwrap();
+    assert!(open().list().is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}

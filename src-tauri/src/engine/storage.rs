@@ -101,6 +101,11 @@ impl Queue {
 
     // Always snapshot after acquiring the writer: slow saves cannot overwrite newer states.
     fn save_latest(&self) {
+        // shutdown() owns the final synchronous pause snapshot under this same
+        // writer lock. A late worker must not write into a reopened queue.
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
         let snapshot = self.tasks.lock().unwrap().clone();
         if let Err(e) = self.save(&snapshot) {
             eprintln!("{e}")

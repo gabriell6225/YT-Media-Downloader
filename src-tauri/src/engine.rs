@@ -259,10 +259,12 @@ impl Queue {
         Ok(id)
     }
     pub fn shutdown(&self) {
-        self.stopping.store(true, Ordering::Release);
+        if self.stopping.swap(true, Ordering::AcqRel) {
+            return;
+        }
         self.preview.stop();
         self.preparing.lock().unwrap().stop();
-        let _ = self.control(None, Action::Pause);
+        let _ = self.control_inner(None, Action::Pause, true);
         for _ in 0..80 {
             if !self
                 .tasks
@@ -285,11 +287,17 @@ impl Queue {
         tasks.retain(|t| !t.media.request.private);
     }
     pub fn control(&self, id: Option<u64>, action: Action) -> Result<(), String> {
+        self.control_inner(id, action, false)
+    }
+    fn control_inner(&self, id: Option<u64>, action: Action, closing: bool) -> Result<(), String> {
         if matches!(action, Action::Clear) {
             if id.is_some() {
                 return Err("Ação inválida.".into());
             }
             let _writer = self.disk.lock().unwrap();
+            if self.stopping.load(Ordering::Acquire) {
+                return Err("Aplicativo encerrando.".into());
+            }
             let mut snapshot = self.tasks.lock().unwrap().clone();
             let mut cleared = Vec::new();
             snapshot.retain(|t| {
@@ -311,6 +319,9 @@ impl Queue {
         }
         if matches!(action, Action::Prioritize) {
             let mut tasks = self.tasks.lock().unwrap();
+            if self.stopping.load(Ordering::Acquire) {
+                return Err("Aplicativo encerrando.".into());
+            }
             let chosen = tasks
                 .iter()
                 .find(|t| !t.removed && Some(t.media.id) == id && t.media.state == Status::Active)
@@ -333,6 +344,9 @@ impl Queue {
             return Ok(());
         }
         let writer = self.disk.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) && !closing {
+            return Err("Aplicativo encerrando.".into());
+        }
         if matches!(action, Action::Resume) {
             let targets: Vec<_> = self
                 .tasks
