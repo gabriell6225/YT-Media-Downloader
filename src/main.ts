@@ -1,6 +1,8 @@
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./dialogs.css";
+import { needsBatch } from "./batch-model";
+import { openBatch } from "./batch";
 import {
   preferences,
   audio,
@@ -31,6 +33,7 @@ import {
   Info,
   Trash2,
   ListMinus,
+  ListChecks,
   RefreshCw,
   Download,
   CirclePause,
@@ -45,6 +48,7 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 const input = (id: string) => $<HTMLInputElement>(id);
 const icons = {
+  ListChecks,
   Music2,
   Download,
   Settings,
@@ -491,6 +495,15 @@ function analyze() {
   $("#duration").textContent = "";
   $("#retry").hidden = true;
   const value = link.value.trim();
+  if (needsBatch(value)) {
+    submit.disabled = true;
+    $("#mediaTitle").textContent = "Playlist ou vários links";
+    $("#author").textContent = "Abrindo a seleção de vídeos…";
+    debounce = window.setTimeout(() => {
+      if (generation === analysis && options.open) void batch(value, true);
+    }, 500);
+    return;
+  }
 
   $("#mediaTitle").textContent = value
     ? "Consultando o YouTube…"
@@ -509,6 +522,10 @@ function analyze() {
         throw new Error("Abra a versão para Windows para consultar o YouTube.");
       const data = await invoke<Preview>("analyze_link", { url: value });
       if (generation !== analysis) return;
+      if (data.playlist) {
+        void batch(value, true);
+        return;
+      }
       preview = data;
       $("#retry").hidden = false;
       $("#mediaTitle").textContent = data.title || "YouTube";
@@ -556,7 +573,35 @@ $("#choose").onclick = async () => {
     problem("Não foi possível abrir o seletor de pastas.");
   }
 };
+async function batch(source: string, auto: boolean) {
+  await ready;
+  if (options.open) {
+    await new Promise<void>((resolve) => {
+      options.addEventListener("close", () => resolve(), { once: true });
+      options.close();
+    });
+  }
+  openBatch(source, auto, (count) => {
+    url.value = "";
+    filter = "all";
+    search(false);
+    $("main").scrollTop = 0;
+    void sync();
+    notify(count + " download(s) na fila.");
+  });
+}
+$("#bulk").onclick = () => void batch(url.value.trim(), false);
+for (const input of [url, link]) {
+  input.onpaste = (event) => {
+    const text = event.clipboardData?.getData("text/plain").trim();
+    if (text && /\s/.test(text)) {
+      event.preventDefault();
+      void batch(text, true);
+    }
+  };
+}
 async function showOptions() {
+  if (needsBatch(url.value)) return batch(url.value.trim(), true);
   await ready;
   advanced = preferences.advanced;
   link.value = url.value.trim();
@@ -579,7 +624,8 @@ $("#paste").onclick = async () => {
   url.focus();
   try {
     const value = await navigator.clipboard.readText();
-    if (value.trim()) url.value = value.trim();
+    if (/\s/.test(value.trim())) void batch(value.trim(), true);
+    else if (value.trim()) url.value = value.trim();
     else notify("Área de transferência vazia.");
   } catch {
     notify("Use Ctrl+V ou ⌘V para colar o link.");
@@ -597,6 +643,7 @@ link.oninput = () => {
 };
 $("#options").onsubmit = async (e) => {
   e.preventDefault();
+  if (needsBatch(link.value)) return batch(link.value.trim(), true);
   if (submit.disabled) return;
   const request = {
     ...(exact ? exact() : { format: format.value, quality: quality.value }),

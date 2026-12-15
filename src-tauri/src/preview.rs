@@ -14,6 +14,7 @@ pub struct Preview {
     pub mp4: Vec<u64>,
     pub webm: Vec<u64>,
     pub playlist: bool,
+    pub entries: Vec<crate::batch::Entry>,
     pub tracks: Vec<crate::tracks::Track>,
 }
 
@@ -69,6 +70,7 @@ impl Preview {
                 .flatten()
                 .filter_map(|f| crate::tracks::Track::parse(f, v["duration"].as_f64()))
                 .collect(),
+            entries: crate::batch::entries(&v),
             playlist,
         })
     }
@@ -155,7 +157,7 @@ impl Probe {
             .arg("--ffmpeg-location")
             .arg(tools);
         if playlist {
-            cmd.args(["--flat-playlist", "--playlist-end", "1"]);
+            cmd.args(["--flat-playlist", "--yes-playlist"]);
         } else {
             cmd.arg("--no-playlist");
         }

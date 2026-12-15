@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod batch;
 mod engine;
 #[cfg(windows)]
 mod job;
@@ -79,6 +80,23 @@ mod ipc {
     }
 
     #[tauri::command]
+    fn parse_links(text: String) -> Result<crate::batch::Links, String> {
+        crate::batch::parse(&text)
+    }
+
+    #[tauri::command]
+    async fn start_batch(
+        items: Vec<crate::engine::BatchItem>,
+        use_picked: bool,
+        queue: State<'_, Queue>,
+    ) -> Result<Vec<u64>, String> {
+        let q = queue.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || q.add_batch(items, use_picked))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    #[tauri::command]
     pub fn start_download(
         request: Request,
         use_picked: Option<bool>,
@@ -128,6 +146,8 @@ mod ipc {
             })
             .invoke_handler(tauri::generate_handler![
                 start_download,
+                parse_links,
+                start_batch,
                 list_downloads,
                 control_download,
                 analyze_link,

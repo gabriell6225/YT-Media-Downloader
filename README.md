@@ -1,13 +1,22 @@
-# YT-Media-Downloader 0.4.0
+# YT-Media-Downloader 0.5.0
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Novidades da v0.4.0
+## Playlists e lotes na v0.5.0
+
+- Cole um link youtube.com/playlist?list=... e clique em Novo download. O aplicativo lista os vídeos antes de iniciar as transferências. Links de vídeo com list continuam selecionando somente o vídeo.
+- Em lote aceita links separados por espaços ou quebras de linha e arquivos .txt em UTF-8 de até 1 MiB. Também é possível colar várias linhas diretamente na barra principal. Endereços repetidos são consolidados após a normalização. Os arquivos de texto são lidos localmente.
+- Confira os itens indisponíveis ou ignorados e marque os vídeos desejados. Todos vale para todas as páginas. Aplicar aos marcados define o formato e a qualidade em conjunto. Depois é possível alterar cada linha. Itens do YouTube Music permanecem em áudio.
+- A listagem rápida evita consultar os formatos de cada vídeo. A resolução do lote é um teto por item e a taxa de áudio é um alvo de conversão. Para selecionar faixas exatas, abra o vídeo individual no modo avançado.
+- A fila aceita até 300 tarefas, incluindo o histórico. Cada item novo é independente. Se a fila não tiver vagas ou houver uma tarefa igual pendente, o lote é recusado antes de iniciar. Os destinos configurados por tipo continuam valendo, salvo se uma pasta única for escolhida para o lote.
+- O limite de banda é por transferência. Duas tarefas simultâneas a 1024 KiB/s cada podem somar cerca de 2 MiB/s.
+
+## Configurações e modo avançado
 
 - Abra Configurações para definir o modo inicial em Geral, a pasta principal, a pasta exclusiva de áudio e a banda em Downloads, ou os padrões em Vídeo e Áudio. Restaurar padrões só tem efeito após salvar.
 - Em Novo download, alterne entre Simples e Avançado. Para vídeos individuais, o modo avançado lista as faixas retornadas pelo yt-dlp. Confira a resolução, os FPS, o codec, a faixa dinâmica, a taxa, o tamanho e o ID. Passe o mouse sobre a linha para ver as dimensões e o codec completo. O símbolo ≈ indica estimativa e o traço indica dado ausente. Os tamanhos são dos fluxos de entrada. Conversão e montagem podem alterar o tamanho final.
 - Selecione Vídeo + áudio, Só vídeo ou Só áudio conforme a disponibilidade. Se a linha já inclui som, não há uma segunda faixa para escolher. Em vídeo, a saída é limitada aos contêineres compatíveis. MKV permite combinar codecs de famílias diferentes. O idioma aparece quando informado pelo YouTube.
-- Após dois minutos, use a seta circular da prévia para renovar a análise antes de iniciar uma seleção exata. Se a análise falhar ou o link for de uma playlist, use o modo simples. Um ID que deixou de existir pode exigir uma nova seleção.
+- Após dois minutos, use a seta circular da prévia para renovar a análise antes de iniciar uma seleção exata. Se a análise de um vídeo falhar, use o modo simples. Um ID que deixou de existir pode exigir uma nova seleção.
 - Ao atualizar a v0.3.0, mantenha os dados do aplicativo. A pasta anterior e as preferências do WebView são importadas na primeira abertura para settings.json (esquema 1) no diretório de dados locais do aplicativo. A fila permanece em queue.json. As tarefas antigas mantêm a pasta e as opções de origem.
 
 ## Uso
@@ -18,7 +27,7 @@ Baixe o artefato de uma execução bem-sucedida do [GitHub Actions](https://gith
 - Após inserir o link em Novo download, confira a miniatura, a duração e as resoluções disponíveis para MP4, WebM e MKV. Em playlists ou se a prévia falhar, a resolução selecionada é o máximo desejado. A análise mais recente de um vídeo pode ser reutilizada por até 120 segundos na memória do processo. A velocidade da consulta depende do YouTube, da rede e das ferramentas locais.
 - Links de music.youtube.com ficam restritos a MP3, AAC (.m4a), Opus (.opus), OGG Vorbis (.ogg) ou Original (faixa nativa sem conversão). A taxa é um alvo de conversão. Se a faixa já estiver no codec de destino, o yt-dlp pode reaproveitá-la.
 - Remover da lista preserva a mídia concluída. Enviar à Lixeira pede confirmação e abrange os arquivos associados ao item, inclusive uma playlist. Confira os caminhos antes de confirmar.
-- Um link de vídeo com o parâmetro list baixa apenas o vídeo. Para baixar toda a lista, use o endereço youtube.com/playlist?list=... . Cada playlist ocupa uma linha e mostra o item em execução. O progresso é por fluxo de mídia e pode recomeçar quando o áudio ou o próximo vídeo começar.
+- Um link de vídeo com o parâmetro list baixa apenas o vídeo. Para baixar toda a lista, use o endereço youtube.com/playlist?list=... . Somente tarefas de playlist antigas mantêm o comportamento de uma linha para toda a lista.
 - A fila executa até duas tarefas por vez. Pausar interrompe a árvore de processos. Retomar usa o suporte do yt-dlp a arquivos parciais, que depende do servidor e da fase da transferência. A conversão pode reiniciar.
 - Ao fechar normalmente, o aplicativo interrompe as transferências e guarda fila, histórico e preferências localmente. Os downloads interrompidos voltam pausados. Não exclua as pastas .yt-media-* de trabalhos pendentes. A versão 0.2.0 não registrava o histórico em disco. Arquivos concluídos nela continuam na pasta original, fora da nova lista.
 - A aba Falhas permite repetir uma tentativa. Abra Detalhes para consultar a mensagem ou o último arquivo. Não há importação de cookies, autenticação ou suporte a DRM.

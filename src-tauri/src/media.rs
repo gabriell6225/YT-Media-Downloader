@@ -15,7 +15,7 @@ pub struct Request {
     pub selection: Option<crate::tracks::Selection>,
 }
 
-fn valid_id(s: &str) -> bool {
+pub(crate) fn valid_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 128
         && s.bytes()

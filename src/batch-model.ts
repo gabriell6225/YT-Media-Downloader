@@ -1,0 +1,81 @@
+export type Entry = {
+  id: string;
+  title: string;
+  channel: string;
+  seconds: number | null;
+  available: boolean;
+};
+export type Candidate = Entry & { music: boolean; url: string };
+export type Item = Candidate & {
+  checked: boolean;
+  format: string;
+  quality: string;
+};
+type Defaults = { sound: boolean; audio: string; bitrate: string; video: string; quality: string };
+export const resolutions = ["4K", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p"];
+export const videos = ["MP4", "WEBM", "MKV"];
+
+export function needsBatch(value: string) {
+  const text = value.trim();
+  if (/\s/.test(text)) return true;
+  try {
+    return new URL(text).pathname.replace(/\/+$/, "") === "/playlist";
+  } catch {
+    return false;
+  }
+}
+
+export function expand(url: string, entries?: Entry[]): Candidate[] {
+  const source = new URL(url);
+  const music = source.hostname === "music.youtube.com";
+  const id = source.searchParams.get("v") || "";
+  const rows = entries ?? [{ id, title: "", channel: "", seconds: null, available: !!id }];
+  return rows.map((row) => ({
+    ...row,
+    music,
+    url: source.origin + "/watch?v=" + row.id,
+  }));
+}
+
+export function prepare(rows: Candidate[], defaults: Defaults) {
+  const seen = new Set<string>();
+  const items: Item[] = [];
+  let duplicates = 0;
+  for (const row of rows) {
+    if (row.available && seen.has(row.url)) {
+      duplicates++;
+      continue;
+    }
+    if (row.available) seen.add(row.url);
+    const audio = row.music || defaults.sound;
+    const format = audio ? defaults.audio : defaults.video;
+    items.push({
+      ...row,
+      checked: row.available,
+      format,
+      quality: format === "Original" ? "Original" : audio ? defaults.bitrate : defaults.quality,
+    });
+  }
+  return { items, duplicates };
+}
+
+export function applyGroup(items: Item[], format: string, quality: string) {
+  let skipped = 0;
+  for (const row of items) {
+    if (!row.checked || !row.available) continue;
+    if (row.music && videos.includes(format)) {
+      skipped++;
+      continue;
+    }
+    row.format = format;
+    row.quality = quality;
+  }
+  return skipped;
+}
+
+export function requests(items: Item[], limit: number) {
+  return items.filter((row) => row.checked && row.available).map((row) => ({
+    request: { url: row.url, format: row.format, quality: row.quality, limit },
+    title: row.title || row.id,
+  }));
+}

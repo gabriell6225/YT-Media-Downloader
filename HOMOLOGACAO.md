@@ -1,9 +1,20 @@
-# Homologação manual da v0.4.0 no Windows x64
+# Homologação manual da v0.5.0 no Windows x64
 
 Registre a versão do Windows, a escala de tela e o resultado de cada item. Use mídia autorizada. Para falhas, inclua passos, resultado esperado e observado, captura e mensagem de Detalhes. Oculte dados pessoais.
 
-- [ ] Na v0.3.0, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
-- [ ] Confira o SHA-256, instale a candidata por cima da v0.3.0 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
+## Playlists e lotes
+
+- [ ] Cole o link de uma playlist com o parâmetro si. Confira títulos e miniaturas. Cancele e confirme que a fila ficou intacta.
+- [ ] Selecione dois vídeos, aplique 720p aos dois e mude apenas o segundo para 480p. Inicie e confira as duas tarefas e as resoluções produzidas, respeitando a disponibilidade da fonte.
+- [ ] Teste Todos, navegação com mais de 40 itens, itens indisponíveis e mudança de formato. Pause só um vídeo, feche e retome após reabrir.
+- [ ] Cole links em várias linhas na barra principal. Importe um .txt UTF-8 do Bloco de Notas com links de vídeo, YouTube Music, playlist, duplicatas e endereço inválido. Confira os avisos e a restrição de áudio.
+- [ ] Confira as pastas por tipo, depois escolha uma pasta única para o lote. Teste dois downloads com limite de 1024 KiB/s cada.
+- [ ] Tente adicionar um lote com item já ativo. Confira que nenhuma outra tarefa do lote foi adicionada. Desmarque o duplicado e tente novamente.
+
+## Instalação e regressão
+
+- [ ] Na v0.4.0, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
+- [ ] Confira o SHA-256, instale a candidata por cima da v0.4.0 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
 - [ ] Confira as preferências importadas, o histórico e o item pausado. Retome e verifique o arquivo. A retomada parcial depende do servidor.
 - [ ] Em Configurações, alterne entre as cinco categorias. Teste Escape, continuar editando, cancelar, restaurar e salvar. Reabra o app para conferir a persistência.
 - [ ] Selecione duas pastas e limite de 1024 KiB/s. Confira os destinos de áudio e vídeo. Altere a pasta de uma única tarefa e confira se a próxima mantém o padrão.

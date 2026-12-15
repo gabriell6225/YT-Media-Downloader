@@ -513,3 +513,42 @@ fn exact_tracks_merge_silent_and_original() {
     }
     fs::remove_dir_all(q.folder).unwrap();
 }
+
+#[test]
+#[ignore = "requires media tools"]
+fn batch_rolls_back_and_preserves_individual_quality() {
+    let base = fixture(false);
+    let state = temp();
+    let q = Queue::restore(tools(), base.folder.clone(), state.clone()).unwrap();
+    let item = |url: &str, quality: &str| {
+        let mut req = request();
+        req.url = url.into();
+        req.quality = quality.into();
+        BatchItem {
+            request: req,
+            title: "Faixa".into(),
+        }
+    };
+    let one = || item("https://youtu.be/abcdefghijk", "128 kbps");
+    assert!(q.add_batch(vec![], false).is_err());
+    assert!(q.add_batch(vec![one(), one()], false).is_err());
+    let playlist = item("https://youtube.com/playlist?list=PLabc", "192 kbps");
+    assert!(q.add_batch(vec![one(), playlist], false).is_err());
+    assert!(q.list().is_empty());
+    assert!(fs::read_dir(&base.folder)
+        .unwrap()
+        .all(|e| !e.unwrap().path().is_dir()));
+    let two = item("https://youtu.be/1234567890A", "192 kbps");
+    let ids = q.add_batch(vec![one(), two], false).unwrap();
+    assert_eq!(ids.len(), 2);
+    wait_until(|| q.list().iter().all(|m| m.state != Status::Active));
+    q.shutdown();
+    let saved = Queue::restore(tools(), base.folder.clone(), state.clone()).unwrap();
+    let items = saved.list();
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|m| m.state == Status::Done));
+    assert_eq!(items[0].request.quality, "192 kbps");
+    assert_eq!(items[1].request.quality, "128 kbps");
+    fs::remove_dir_all(base.folder).unwrap();
+    fs::remove_dir_all(state).unwrap();
+}
