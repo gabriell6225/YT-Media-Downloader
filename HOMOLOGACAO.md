@@ -1,10 +1,20 @@
-# Homologação manual da v0.6.0 no Windows x64
+# Homologação manual da v0.6.5 no Windows x64
 
 Registre a versão do Windows, a escala de tela e o resultado de cada item. Use mídia autorizada. Para falhas, inclua passos, resultado esperado e observado, captura e mensagem de Detalhes. Oculte dados pessoais.
 
-## Novidades da candidata
+## Prioridade e tempo de início na v0.6.5
 
-- [ ] Atualize a v0.5.0 sem apagar os dados. Com um limite anterior de 1024 KiB/s, confira em Rede o valor equivalente de 8,388608 Mbps. Verifique a fila e o histórico antigos.
+- [ ] Antes de atualizar a v0.6.0, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
+- [ ] Configure 1 Mbps e quatro downloads simultâneos. Adicione 50 vídeos grandes autorizados. Aguarde quatro transferências com progresso e mantenha os demais na fila.
+- [ ] Priorize um dos quatro ativos. Confira o marcador e o topo da lista. Verifique que nenhum deles voltou para a análise. Role a lista, abra Detalhes e verifique se a janela continua respondendo.
+- [ ] Priorize um vídeo que ainda aguarda. Confira se um ativo comum volta à fila e o escolhido ocupa a vaga. A montagem final é protegida. Não deve haver cinco transferências de mídia simultâneas.
+- [ ] Alterne a prioridade várias vezes, remova a prioridade e confira se os parciais ainda podem ser retomados. Pause, feche e reabra. Confira o histórico e as tarefas em espera.
+- [ ] Com uma lista grande (até 300 itens), role até o fim, busque um título, troque de filtro e volte a Todos. Confira os menus e as miniaturas.
+- [ ] Cole um link individual válido e abra Novo download imediatamente. Repita esperando alguns segundos antes de abrir. Depois do início de cada download, anote em Detalhes o tempo até o primeiro progresso e se houve reutilização da análise. Repita com um item que aguardou na fila e com um privado, que não deve exibir os tempos.
+- [ ] Se a janela travar, anote por quantos segundos, se priorizou um ativo ou um item em espera, quantos estavam baixando, quantos aguardavam e a banda configurada.
+
+## Rede, metadados e privacidade
+
 - [ ] Em Configurações → Rede, salve 1 Mbps e quatro simultâneos. Baixe quatro mídias grandes autorizadas. Após estabilizar, confira cerca de 31,25 kB/s por tarefa e 125 kB/s somados, considerando oscilações e tráfego auxiliar.
 - [ ] Com a fila cheia, priorize um quinto item. Confira o topo da lista, a liberação de vaga e as cotas de aproximadamente 50 kB/s para o prioritário e 25 kB/s para cada outro. Verifique a retomada do item deslocado.
 - [ ] Remova a prioridade, pause dois vídeos, depois altere a banda com downloads em andamento. Deixe o limite em branco e confira se a restrição desaparece.
@@ -23,8 +33,8 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 
 ## Instalação e regressão
 
-- [ ] Na v0.5.0, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
-- [ ] Confira o SHA-256, instale a candidata por cima da v0.5.0 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
+- [ ] Na v0.6.0, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
+- [ ] Confira o SHA-256, instale a candidata por cima da v0.6.0 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
 - [ ] Confira as preferências importadas, o histórico e o item pausado. Retome e verifique o arquivo. A retomada parcial depende do servidor.
 - [ ] Em Configurações, alterne entre as cinco categorias. Teste Escape, continuar editando, cancelar, restaurar e salvar. Reabra o app para conferir a persistência.
 - [ ] Selecione duas pastas e limite global de 1 Mbps. Confira os destinos de áudio e vídeo. Altere a pasta de uma única tarefa e confira se a próxima mantém o padrão.

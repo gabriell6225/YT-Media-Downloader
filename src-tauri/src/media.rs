@@ -256,6 +256,10 @@ pub struct Media {
     #[serde(default)]
     pub priority: bool,
     #[serde(default)]
+    pub first_progress_ms: Option<u64>,
+    #[serde(default)]
+    pub cache_hit: bool,
+    #[serde(default)]
     pub metadata: bool,
     #[serde(flatten)]
     pub request: Request,
@@ -291,6 +295,8 @@ impl Media {
             channel: "YouTube".into(),
             state: Status::Active,
             priority: false,
+            first_progress_ms: None,
+            cache_hit: false,
             metadata: false,
             phase: "Na fila".into(),
             thumbnail: None,

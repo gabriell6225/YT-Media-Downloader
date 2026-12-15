@@ -749,3 +749,109 @@ fn yt_dlp_uses_task_relay_for_https_media() {
     fs::remove_dir_all(root).unwrap();
     assert!(line.starts_with("CONNECT media.invalid:443 "), "{line}");
 }
+
+#[test]
+#[ignore = "requires media tools"]
+fn priority_under_global_limit_with_50_tasks() {
+    use std::time::Instant;
+    let base = fixture(true);
+    let state = temp();
+    let q = Queue::restore(tools(), base.folder.clone(), state.clone()).unwrap();
+    fs::write(base.folder.join("throttle"), "").unwrap();
+    {
+        let mut s = q.settings.lock().unwrap();
+        s.bandwidth = 125000;
+        s.parallel = 4;
+    }
+    let items = (0..50)
+        .map(|i| {
+            let mut r = request();
+            r.url = format!("https://youtu.be/{i:011}");
+            r.private = i == 4;
+            BatchItem {
+                request: r,
+                title: format!("Mídia {i}"),
+            }
+        })
+        .collect();
+    let ids = q.add_batch(items, false).unwrap();
+    let running = || {
+        q.tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t.worker.as_ref().map(|w| (t.media.id, w.id())))
+            .collect::<Vec<_>>()
+    };
+    let initial = running();
+    assert_eq!(initial.len(), 4);
+    assert_eq!(
+        q.upcoming(),
+        [
+            "https://www.youtube.com/watch?v=00000000005",
+            "https://www.youtube.com/watch?v=00000000006"
+        ]
+    );
+    assert_eq!(q.governor.allocation(), (125000, None));
+    // Simulate a slow write. Priority must not wait on the writer or start a fifth worker.
+    let hold = q.disk.lock().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let control = q.clone();
+    let active = ids[2];
+    let start = Instant::now();
+    thread::spawn(move || {
+        tx.send(control.control(Some(active), Action::Prioritize))
+            .unwrap()
+    });
+    rx.recv_timeout(Duration::from_secs(2))
+        .expect("priority waited for disk")
+        .unwrap();
+    println!("Active priority with disk busy: {:?}", start.elapsed());
+    assert_eq!(initial, running());
+    assert_eq!(q.governor.allocation(), (125000, Some(active)));
+    let next = ids[49];
+    let start = Instant::now();
+    q.control(Some(next), Action::Prioritize).unwrap();
+    assert_eq!(q.list()[0].id, next);
+    assert_eq!(q.governor.allocation(), (125000, Some(next)));
+    wait_until(|| {
+        let now = running();
+        assert!(now.len() <= 4);
+        now.iter().any(|(id, _)| *id == next)
+    });
+    println!("Queued priority acquired slot: {:?}", start.elapsed());
+    assert_eq!(q.list().iter().filter(|m| m.priority).count(), 1);
+    drop(hold);
+    q.control(Some(next), Action::Prioritize).unwrap();
+    assert_eq!(q.governor.allocation(), (125000, None));
+    q.shutdown();
+    let loaded = Queue::restore(tools(), base.folder.clone(), state.clone())
+        .unwrap()
+        .list();
+    assert_eq!(loaded.len(), 49);
+    assert!(loaded
+        .iter()
+        .all(|m| !m.request.private && m.state == Status::Paused));
+    fs::remove_dir_all(base.folder).unwrap();
+    fs::remove_dir_all(state).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn prepared_entry_supplies_download_and_diagnostics() {
+    let q = fixture(false);
+    let path = q.folder.join("fixture.json");
+    let r = request().validate().unwrap();
+    q.prepared
+        .cache_fixture(r.url.clone(), fs::read(&path).unwrap());
+    fs::write(path, "invalid unless reused").unwrap();
+    let mut private = r.clone();
+    private.private = true;
+    assert!(q.cached_source(&Media::new(100, private)).is_none());
+    q.add(r).unwrap();
+    wait_until(|| q.list()[0].state != Status::Active);
+    let m = q.list().remove(0);
+    assert_eq!(m.state, Status::Done, "{:?}", m.error);
+    assert!(m.cache_hit && m.first_progress_ms.is_some());
+    fs::remove_dir_all(q.folder).unwrap();
+}

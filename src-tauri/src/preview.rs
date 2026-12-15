@@ -83,7 +83,9 @@ struct Recent {
 }
 #[derive(Default)]
 pub struct Probe {
-    recent: Mutex<Option<Recent>>,
+    recent: Mutex<std::collections::VecDeque<Recent>>,
+    #[cfg(windows)]
+    generation: std::sync::atomic::AtomicU64,
     #[cfg(windows)]
     job: Mutex<Option<(u64, std::os::windows::io::OwnedHandle)>>,
 }
@@ -92,8 +94,8 @@ impl Probe {
         self.recent
             .lock()
             .unwrap()
-            .as_ref()
-            .filter(|r| r.url == url && r.when.elapsed() < Duration::from_secs(120))
+            .iter()
+            .find(|r| r.url == url && r.when.elapsed() < Duration::from_secs(120))
             .map(read)
     }
     pub fn cached(&self, url: &str) -> Option<Arc<Vec<u8>>> {
@@ -105,10 +107,20 @@ impl Probe {
     pub fn metadata(&self, url: &str) -> Option<Preview> {
         self.find(url, |r| r.preview.clone())
     }
+    // Raw extractor JSON can contain temporary signed URLs. Keep it only in memory.
+    fn remember(&self, entry: Recent) {
+        const MAX_BYTES: usize = 24 * 1024 * 1024;
+        let mut recent = self.recent.lock().unwrap();
+        recent.retain(|r| r.url != entry.url && r.when.elapsed() < Duration::from_secs(120));
+        recent.push_front(entry);
+        while recent.len() > 6 || recent.iter().map(|r| r.raw.len()).sum::<usize>() > MAX_BYTES {
+            recent.pop_back();
+        }
+    }
     #[cfg(test)]
     pub fn cache_fixture(&self, url: String, data: Vec<u8>) {
         let preview = Preview::parse(&data, false).unwrap();
-        *self.recent.lock().unwrap() = Some(Recent {
+        self.remember(Recent {
             url,
             when: Instant::now(),
             raw: Arc::new(data),
@@ -117,6 +129,8 @@ impl Probe {
     }
     #[cfg(windows)]
     pub fn cancel(&self) {
+        self.generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.job.lock().unwrap().take();
     }
     #[cfg(windows)]
@@ -124,12 +138,17 @@ impl Probe {
         use std::{
             os::windows::process::CommandExt,
             process::{Command, Stdio},
-            sync::atomic::{AtomicU64, Ordering},
+            sync::atomic::Ordering,
         };
         use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
-        static SERIAL: AtomicU64 = AtomicU64::new(0);
+
         let url = crate::media::youtube(link).ok_or("Informe um link válido do YouTube.")?;
-        self.cancel();
+        let token = {
+            let mut job = self.job.lock().unwrap();
+            let token = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+            job.take();
+            token
+        };
         if let Some(hit) = self.metadata(&url) {
             return Ok(hit);
         }
@@ -175,14 +194,23 @@ impl Probe {
             let _ = child.wait();
             e.to_string()
         })?;
-        let token = SERIAL.fetch_add(1, Ordering::Relaxed);
-        *self.job.lock().unwrap() = Some((token, handle));
+        {
+            let mut job = self.job.lock().unwrap();
+            if self.generation.load(Ordering::Acquire) != token {
+                drop(handle);
+                drop(job);
+                let _ = child.wait();
+                return Err("Análise cancelada.".into());
+            }
+            *job = Some((token, handle));
+        }
         let result = child.wait_with_output();
         let mut job = self.job.lock().unwrap();
         if job.as_ref().map(|j| j.0) != Some(token) {
             return Err("Análise cancelada.".into());
         }
         job.take();
+        drop(job);
         let output = result.map_err(|e| e.to_string())?;
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr);
@@ -194,7 +222,7 @@ impl Probe {
             .into());
         }
         let preview = Preview::parse(&output.stdout, playlist)?;
-        *self.recent.lock().unwrap() = Some(Recent {
+        self.remember(Recent {
             url,
             when: Instant::now(),
             raw: Arc::new(output.stdout),
@@ -211,5 +239,22 @@ mod tests {
         let preview=Preview::parse(br#"{"formats":[{"ext":"mp4","height":1080,"acodec":"none"},{"ext":"m4a","vcodec":"none","acodec":"aac"},{"ext":"webm","height":720,"acodec":"none"},{"ext":"mp4","height":1080,"acodec":"aac"}]}"#,false).unwrap();
         assert_eq!(preview.mp4, [1080]);
         assert!(preview.webm.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    #[test]
+    fn recent_cache_is_bounded_and_expires() {
+        let p = Probe::default();
+        for i in 0..7 {
+            p.cache_fixture(i.to_string(), b"{}".to_vec());
+        }
+        assert!(p.cached("0").is_none());
+        assert!(p.cached("1").is_some() && p.cached("6").is_some());
+        p.recent.lock().unwrap().front_mut().unwrap().when -= Duration::from_secs(121);
+        assert!(p.cached("6").is_none());
+        assert!(p.cached("5").is_some());
     }
 }

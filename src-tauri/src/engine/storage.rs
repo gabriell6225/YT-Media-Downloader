@@ -82,6 +82,31 @@ impl Queue {
         Ok(q)
     }
 
+    pub(super) fn schedule_save(&self) {
+        if self.store.is_none() || self.save_pending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let q = self.clone();
+        thread::spawn(move || {
+            let _writer = q.disk.lock().unwrap();
+            q.save_pending.store(false, Ordering::Release);
+            q.save_latest();
+        });
+    }
+
+    pub(super) fn persist_latest(&self) {
+        let _writer = self.disk.lock().unwrap();
+        self.save_latest();
+    }
+
+    // Always snapshot after acquiring the writer: slow saves cannot overwrite newer states.
+    fn save_latest(&self) {
+        let snapshot = self.tasks.lock().unwrap().clone();
+        if let Err(e) = self.save(&snapshot) {
+            eprintln!("{e}")
+        }
+    }
+
     pub(super) fn save(&self, tasks: &[Task]) -> Result<(), String> {
         let Some(path) = &self.store else {
             return Ok(());

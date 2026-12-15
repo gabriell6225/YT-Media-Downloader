@@ -1030,3 +1030,15 @@ dialog:has(#options) {
     padding: 8px;
   }
 }
+#list.windowed {
+  --card-height: 128px;
+  overflow-anchor: none;
+}
+#list.windowed article {
+  height: var(--card-height);
+}
+@media (max-width: 900px) {
+  #list.windowed {
+    --card-height: 124px;
+  }
+}

@@ -1,8 +1,16 @@
-# YT-Media-Downloader 0.6.0
+# YT-Media-Downloader 0.6.5
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Rede, prioridade e privacidade na v0.6.0
+## Desempenho na v0.6.5
+
+- Ao inserir um link completo de vídeo na barra principal, o aplicativo já consulta o YouTube. Abrir Novo download aproveita a consulta em andamento. O download só começa após confirmação.
+- Com a fila ocupada, o aplicativo pode consultar os formatos dos próximos dois vídeos em espera, um por vez. A preparação automática ignora itens em modo incógnito. Assim como a prévia, essas consultas ficam fora do limite de transferência de mídia.
+- As análises ficam em memória. A prévia e a preparação da fila reutilizam até seis resultados cada por até dois minutos. Se a preparação falhar ou o resultado expirar, o download faz a consulta normal ao iniciar.
+- O controle da fila roda fora da thread da janela. O aplicativo aplica a prioridade e salva a alteração em segundo plano. A lista atualiza só os cartões alterados e, acima de 40 itens, mantém na tela apenas os cartões visíveis e os próximos da área de rolagem.
+- Em Detalhes, confira o tempo do início da tarefa até o primeiro progresso informado pelo yt-dlp e se a análise foi reutilizada. Esse tempo exclui a espera na fila e a prévia anterior. A medição não é feita em tarefas privadas.
+
+## Rede, prioridade e privacidade
 
 - Em Configurações → Rede, ajuste o limite global em Mbps e escolha entre uma e quatro transferências simultâneas. O padrão é duas. Em branco, a velocidade fica livre. As alterações atingem a fila em andamento. O valor antigo em KiB/s é convertido para a velocidade global equivalente. Os limites antigos por item deixam de valer.
 - Com 1 Mbps e quatro downloads recebendo dados, a cota de cada um é 0,25 Mbps (31,25 kB/s). Priorizar no menu de um item dá peso dois ao escolhido. Com quatro ativos, ele recebe 0,4 Mbps e cada outro recebe 0,2 Mbps. A velocidade efetiva depende da rede, do servidor e do processamento.

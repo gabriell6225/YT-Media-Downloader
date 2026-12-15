@@ -1,4 +1,5 @@
 mod bandwidth;
+mod prepare;
 mod settings;
 mod storage;
 use crate::media::{Media, Request, Status};
@@ -27,12 +28,14 @@ pub enum Action {
     Clear,
 }
 
-#[derive(serde::Serialize, Deserialize)]
+#[derive(serde::Serialize, Deserialize, Clone)]
 struct Task {
     media: Media,
     work: PathBuf,
     #[serde(skip)]
     running: Option<Arc<AtomicBool>>,
+    #[serde(skip)]
+    worker: Option<thread::Thread>,
     #[serde(skip)]
     removed: bool,
 }
@@ -55,7 +58,14 @@ pub struct Queue {
     default_folder: PathBuf,
     store: Option<PathBuf>,
     pub(crate) preview: Arc<crate::preview::Probe>,
+    prepared: Arc<crate::preview::Probe>,
+    #[cfg(windows)]
+    preparing: Arc<Mutex<Option<String>>>,
     tasks: Arc<Mutex<Vec<Task>>>,
+    // Serialize durable changes, but never wait for the disk while holding the task lock.
+    disk: Arc<Mutex<()>>,
+    save_pending: Arc<AtomicBool>,
+    stopping: Arc<AtomicBool>,
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -71,7 +81,13 @@ impl Queue {
             default_folder: folder,
             store: None,
             preview: Default::default(),
+            prepared: Default::default(),
+            #[cfg(windows)]
+            preparing: Default::default(),
             tasks: Default::default(),
+            disk: Default::default(),
+            save_pending: Default::default(),
+            stopping: Default::default(),
         }
     }
     pub fn list(&self) -> Vec<Media> {
@@ -112,12 +128,16 @@ impl Queue {
             return Err("Selecione entre 1 e 300 itens.".into());
         }
         let settings = self.settings.lock().unwrap().clone();
-        let mut tasks = self.tasks.lock().unwrap();
+        let _writer = self.disk.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("Aplicativo encerrando.".into());
+        }
+        let mut tasks = self.tasks.lock().unwrap().clone();
         if tasks.len() + items.len() > 300 {
             let free = 300_usize.saturating_sub(tasks.len());
             return Err(format!("A fila tem {free} vagas. Selecione menos itens."));
         }
-        // Keep the queue locked until the whole batch is durable. Never start a partial batch.
+        // Prepare a private copy. Publish only the new tasks after committing the whole batch.
         let before = tasks.len();
         let mut ids = Vec::with_capacity(items.len());
         let result = items.into_iter().enumerate().try_for_each(|(i, item)| {
@@ -136,7 +156,8 @@ impl Queue {
             }
             return Err(e);
         }
-        drop(tasks);
+        self.tasks.lock().unwrap().extend(tasks.drain(before..));
+        drop(_writer);
         self.pump();
         Ok(ids)
     }
@@ -211,13 +232,18 @@ impl Queue {
             media,
             work,
             running: None,
+            worker: None,
             removed: false,
         });
         Ok(id)
     }
     pub fn shutdown(&self) {
+        self.stopping.store(true, Ordering::Release);
         #[cfg(windows)]
-        self.preview.cancel();
+        {
+            self.preview.cancel();
+            self.prepared.cancel();
+        }
         let _ = self.control(None, Action::Pause);
         for _ in 0..80 {
             if !self
@@ -245,31 +271,28 @@ impl Queue {
             if id.is_some() {
                 return Err("Ação inválida.".into());
             }
-            let mut tasks = self.tasks.lock().unwrap();
-            let finished =
-                |t: &Task| t.media.state == Status::Done && !t.removed && t.running.is_none();
+            let _writer = self.disk.lock().unwrap();
+            let mut snapshot = self.tasks.lock().unwrap().clone();
             let mut cleared = Vec::new();
-            for task in tasks.iter_mut().filter(|task| finished(task)) {
-                task.removed = true;
-                cleared.push(task.media.id);
-            }
-            if let Err(e) = self.save(&tasks) {
-                for t in tasks.iter_mut().filter(|t| cleared.contains(&t.media.id)) {
-                    t.removed = false;
+            snapshot.retain(|t| {
+                if t.media.state == Status::Done && t.running.is_none() && !t.removed {
+                    cleared.push(t.media.id);
+                    return false;
                 }
-                return Err(e);
-            }
-            tasks.retain(|t| !cleared.contains(&t.media.id));
+                true
+            });
+            self.save(&snapshot)?;
+            self.tasks
+                .lock()
+                .unwrap()
+                .retain(|t| !cleared.contains(&t.media.id));
             return Ok(());
         }
         if id.is_none() && matches!(action, Action::Remove | Action::Prioritize) {
             return Err("Selecione um item.".into());
         }
-        let mut tasks = self.tasks.lock().unwrap();
-        if id.is_some_and(|n| !tasks.iter().any(|t| !t.removed && t.media.id == n)) {
-            return Err("Item não encontrado.".into());
-        }
         if matches!(action, Action::Prioritize) {
+            let mut tasks = self.tasks.lock().unwrap();
             let chosen = tasks
                 .iter()
                 .find(|t| !t.removed && Some(t.media.id) == id && t.media.state == Status::Active)
@@ -278,7 +301,38 @@ impl Queue {
             for t in tasks.iter_mut() {
                 t.media.priority = enable && Some(t.media.id) == id;
             }
+            drop(tasks);
+            self.pump();
+            self.schedule_save();
+            return Ok(());
         }
+        let writer = self.disk.lock().unwrap();
+        if matches!(action, Action::Resume) {
+            let targets: Vec<_> = self
+                .tasks
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|t| {
+                    !t.removed
+                        && id.is_none_or(|n| n == t.media.id)
+                        && (t.media.state == Status::Paused
+                            || (id.is_some() && t.media.state == Status::Error))
+                })
+                .map(|t| (t.media.destination.clone(), t.work.clone()))
+                .collect();
+            for (dest, work) in targets {
+                if !dest.is_dir() {
+                    return Err("Pasta de destino indisponível.".into());
+                }
+                fs::create_dir_all(work).map_err(|e| e.to_string())?;
+            }
+        }
+        let mut tasks = self.tasks.lock().unwrap();
+        if id.is_some_and(|n| !tasks.iter().any(|t| !t.removed && t.media.id == n)) {
+            return Err("Item não encontrado.".into());
+        }
+        let mut cleanup = Vec::new();
         for task in tasks
             .iter_mut()
             .filter(|t| !t.removed && id.is_none_or(|id| id == t.media.id))
@@ -293,10 +347,6 @@ impl Queue {
                 Action::Resume
                     if m.state == Status::Paused || (id.is_some() && m.state == Status::Error) =>
                 {
-                    if !m.destination.is_dir() {
-                        return Err("Pasta de destino indisponível.".into());
-                    }
-                    fs::create_dir_all(&task.work).map_err(|e| e.to_string())?;
                     m.state = Status::Active;
                     m.phase = "Na fila".into();
                     m.error = None;
@@ -306,19 +356,30 @@ impl Queue {
                 _ => continue,
             }
             if let Some(cancel) = &task.running {
-                cancel.store(true, Ordering::Release)
+                cancel.store(true, Ordering::Release);
+                if let Some(w) = &task.worker {
+                    w.unpark()
+                }
             } else if task.removed && task.media.state != Status::Done {
-                let _ = fs::remove_dir_all(&task.work);
+                cleanup.push(task.work.clone());
             }
         }
         tasks.retain(|t| !t.removed || t.running.is_some());
-        let saved = self.save(&tasks);
+        let snapshot = tasks.clone();
         drop(tasks);
+        let saved = self.save(&snapshot);
+        drop(writer);
         self.pump();
+        for path in cleanup {
+            let _ = fs::remove_dir_all(path);
+        }
         saved
     }
     // A paused process keeps its slot until it exits. Never start two writers for one task.
     fn pump(&self) {
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
         let settings = self.settings.lock().unwrap().clone();
         let mut tasks = self.tasks.lock().unwrap();
         let priority = tasks
@@ -357,6 +418,9 @@ impl Queue {
         victims.sort_by(|a, b| a.media.percent.total_cmp(&b.media.percent));
         for t in victims.into_iter().take(excess) {
             t.running.as_ref().unwrap().store(true, Ordering::Release);
+            if let Some(w) = &t.worker {
+                w.unpark()
+            }
             t.media.phase = "Na fila".into();
             t.media.speed = 0.;
             t.media.eta = None;
@@ -374,6 +438,8 @@ impl Queue {
             let cancel = Arc::new(AtomicBool::new(false));
             task.running = Some(cancel.clone());
             task.media.phase = "Analisando link".into();
+            task.media.first_progress_ms = None;
+            task.media.cache_hit = false;
             task.media.eta = None;
             task.media.received = 0.;
             task.media.mb = 0.;
@@ -382,11 +448,13 @@ impl Queue {
             task.media.file = None;
             let m = task.media.clone();
             let work = task.work.clone();
-            thread::spawn(move || {
+            let worker = thread::spawn(move || {
                 let result = queue.run(&m, &work, &cancel);
+                let mut cleanup = false;
                 let mut tasks = queue.tasks.lock().unwrap();
                 if let Some(t) = tasks.iter_mut().find(|t| t.media.id == m.id) {
                     t.running = None;
+                    t.worker = None;
                     t.media.speed = 0.;
                     if !cancel.load(Ordering::Acquire) {
                         t.media.priority = false;
@@ -405,20 +473,27 @@ impl Queue {
                         }
                     }
                     if t.removed || t.media.state == Status::Done {
-                        let _ = fs::remove_dir_all(&work);
+                        cleanup = true;
                     }
                 }
                 tasks.retain(|t| !t.removed || t.running.is_some());
-                if let Err(e) = queue.save(&tasks) {
-                    eprintln!("{e}")
-                }
                 drop(tasks);
                 queue.pump();
+                if cleanup {
+                    let _ = fs::remove_dir_all(&work);
+                }
+                queue.persist_latest();
             });
+            task.worker = Some(worker.thread().clone());
         }
+        drop(tasks);
+        #[cfg(windows)]
+        self.prepare_next();
     }
     fn run(&self, m: &Media, work: &std::path::Path, cancel: &AtomicBool) -> Result<(), String> {
-        let info = self.preview.cached(&m.request.url);
+        let started = std::time::Instant::now();
+        let info = self.cached_source(m);
+        let reused = info.is_some();
         let relay = self
             .governor
             .listen(m.id)
@@ -482,6 +557,13 @@ impl Queue {
                             .as_ref()
                             .is_some_and(|flag| !flag.load(Ordering::Acquire))
                     {
+                        if !t.media.request.private
+                            && line.starts_with('D')
+                            && t.media.first_progress_ms.is_none()
+                        {
+                            t.media.first_progress_ms = Some(started.elapsed().as_millis() as u64);
+                            t.media.cache_hit = reused;
+                        }
                         t.media.update(&line)
                     }
                 }
@@ -496,7 +578,7 @@ impl Queue {
             }
             match child.try_wait() {
                 Ok(Some(status)) => break Ok(status),
-                Ok(None) => thread::sleep(Duration::from_millis(120)),
+                Ok(None) => thread::park_timeout(Duration::from_millis(120)),
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();

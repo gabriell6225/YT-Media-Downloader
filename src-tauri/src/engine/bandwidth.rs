@@ -74,10 +74,17 @@ impl Budget {
 }
 
 impl Governor {
+    #[cfg(test)]
+    pub(super) fn allocation(&self) -> (u32, Option<u64>) {
+        let budget = self.0.lock().unwrap();
+        (budget.rate as u32, budget.priority)
+    }
     pub(super) fn configure(&self, rate: u32, priority: Option<u64>) {
         let mut state = self.0.lock().unwrap();
-        if state.rate != rate as f64 || state.priority != priority {
-            state.priority = priority;
+        // A priority change adjusts weights on the next allocation without
+        // throwing away the global credit or restarting any existing socket.
+        state.priority = priority;
+        if state.rate != rate as f64 {
             state.rate = rate as f64;
             state.total = 0.;
             state.tick = Instant::now();
@@ -120,8 +127,8 @@ impl Governor {
 
     pub(super) fn listen(&self, id: u64) -> io::Result<Relay> {
         let socket = TcpListener::bind(("127.0.0.1", 0))?;
-        let url = format!("http://{}", socket.local_addr()?);
-        socket.set_nonblocking(true)?;
+        let address = socket.local_addr()?;
+        let url = format!("http://{address}");
         let closed = Arc::new(AtomicBool::new(false));
         let stop = closed.clone();
         let governor = self.clone();
@@ -129,30 +136,38 @@ impl Governor {
             while !stop.load(Ordering::Acquire) {
                 match socket.accept() {
                     Ok((client, _)) => {
+                        if stop.load(Ordering::Acquire) {
+                            break;
+                        }
                         let shared = governor.clone();
                         let done = stop.clone();
                         thread::spawn(move || {
                             let _ = tunnel(client, id, shared, done);
                         });
                     }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(15))
-                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 }
             }
         });
-        Ok(Relay { url, closed })
+        Ok(Relay {
+            url,
+            closed,
+            address,
+        })
     }
 }
 
 pub(super) struct Relay {
     pub(super) url: String,
+    address: std::net::SocketAddr,
     closed: Arc<AtomicBool>,
 }
 impl Drop for Relay {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::Release);
+        // Wake accept immediately without periodically polling every worker.
+        let _ = TcpStream::connect_timeout(&self.address, Duration::from_millis(100));
     }
 }
 
