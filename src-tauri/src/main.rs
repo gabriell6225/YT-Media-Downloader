@@ -100,6 +100,26 @@ mod ipc {
     }
 
     #[tauri::command]
+    async fn prepare_batch(
+        revision: u64,
+        candidates: Vec<crate::engine::Candidate>,
+        queue: State<'_, Queue>,
+    ) -> Result<(), String> {
+        blocking(queue, move |q| q.prepare_batch(revision, candidates)).await
+    }
+    #[tauri::command]
+    async fn hint_download(
+        id: u64,
+        interest: crate::engine::Interest,
+        queue: State<'_, Queue>,
+    ) -> Result<(), String> {
+        blocking(queue, move |q| {
+            q.hint_download(id, interest);
+            Ok(())
+        })
+        .await
+    }
+    #[tauri::command]
     async fn start_batch(
         items: Vec<crate::engine::BatchItem>,
         use_picked: bool,
@@ -166,6 +186,8 @@ mod ipc {
                 start_download,
                 parse_links,
                 start_batch,
+                prepare_batch,
+                hint_download,
                 list_downloads,
                 control_download,
                 analyze_link,

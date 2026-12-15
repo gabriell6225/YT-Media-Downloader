@@ -1,5 +1,6 @@
 mod bandwidth;
 mod prepare;
+pub use prepare::{Candidate, Interest};
 mod settings;
 mod storage;
 use crate::media::{Media, Request, Status};
@@ -42,6 +43,8 @@ struct Task {
     held: bool,
     #[serde(skip)]
     attempts: u8,
+    #[serde(skip)]
+    interest: Option<(Interest, Instant)>,
     #[serde(skip)]
     promoted: Option<Instant>,
 }
@@ -174,6 +177,10 @@ impl Queue {
             }
             return Err(e);
         }
+        self.preparing
+            .lock()
+            .unwrap()
+            .apply_interests(&mut tasks[before..]);
         self.tasks.lock().unwrap().extend(tasks.drain(before..));
         drop(_writer);
         self.pump();
@@ -254,6 +261,7 @@ impl Queue {
             removed: false,
             held: false,
             attempts: 0,
+            interest: None,
             promoted: None,
         });
         Ok(id)
@@ -494,6 +502,7 @@ impl Queue {
             let cancel = Arc::new(AtomicBool::new(false));
             task.running = Some(cancel.clone());
             let info = self.cached_source(&task.media);
+            let reserved = Instant::now();
             let promoted = task.promoted.take();
             task.media.phase = if info.is_some() {
                 "Iniciando yt-dlp"
@@ -508,7 +517,10 @@ impl Queue {
                     .as_ref()
                     .and_then(|t| t.ready_ms)
                     .filter(|_| promoted.is_some()),
-                slot_ms: promoted.map(|t| t.elapsed().as_millis() as u64),
+                slot_ms: promoted.map(|t| reserved.duration_since(t).as_millis() as u64),
+                metadata_enabled: task.media.metadata,
+                lookup: info.as_ref().map(|s| s.lookup),
+                before_priority: promoted.zip(info.as_ref()).map(|(at, s)| s.produced <= at),
                 lookup_ms: info.as_ref().map(|s| s.lookup_ms),
                 cache_age_ms: info.as_ref().map(|s| s.age_ms),
                 parallel: settings.parallel,
@@ -526,7 +538,17 @@ impl Queue {
             let m = task.media.clone();
             let work = task.work.clone();
             let worker = thread::spawn(move || {
-                let started = Instant::now();
+                let started = reserved;
+                if let Some(timing) = queue
+                    .tasks
+                    .lock()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|t| t.media.id == m.id)
+                    .and_then(|t| t.media.timing.as_mut())
+                {
+                    timing.dispatch_ms = Some(reserved.elapsed().as_millis() as u64);
+                }
                 let mut result = queue.run(&m, &work, &cancel, info, started, promoted);
                 if result.as_ref().is_err_and(|e| {
                     [
@@ -554,6 +576,7 @@ impl Queue {
                                 if let Some(timing) = &mut t.media.timing {
                                     timing.retry = true;
                                     timing.metadata_ms = None;
+                                    timing.transport = None;
                                 }
                                 true
                             })
@@ -615,7 +638,7 @@ impl Queue {
         }
         let relay = self
             .governor
-            .listen(m.id)
+            .listen(m.id, !m.request.private)
             .map_err(|e| format!("Falha no controle de banda: {e}"))?;
         let mut cmd = m.request.command(
             &self.tools,
@@ -666,9 +689,16 @@ impl Queue {
             });
         }
         let stderr = child.stderr.take().unwrap();
+        let retries = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let retry_counter = retries.clone();
         let errors = thread::spawn(move || {
             let mut last = String::new();
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if line.contains("The info failed to download:") && line.contains("trying with URL")
+                {
+                    retry_counter.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
                 if line.contains("ERROR:") || last.is_empty() {
                     last = line.chars().take(700).collect()
                 }
@@ -678,8 +708,20 @@ impl Queue {
         let stdout = child.stdout.take().unwrap();
         let tasks = self.tasks.clone();
         let id = m.id;
+        let trace = relay.trace.clone();
         let output = thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let line = match line.strip_prefix("YTM|") {
+                    Some(event) => event,
+                    None if line.starts_with("[download] Sleeping ") => line.as_str(),
+                    _ => continue,
+                };
+                let received = Instant::now();
+                if line.starts_with('M') {
+                    trace.formats(received)
+                }
+                // The destination may be a slow disk. Stat the file before locking the queue.
+                let file = Media::completed_file(line);
                 if let Some(t) = tasks.lock().unwrap().iter_mut().find(|t| t.media.id == id) {
                     if t.media.state == Status::Active
                         && !t.removed
@@ -687,19 +729,26 @@ impl Queue {
                             .as_ref()
                             .is_some_and(|flag| !flag.load(Ordering::Acquire))
                     {
-                        t.media.update(&line);
+                        if let Some((path, bytes)) = file {
+                            t.media.finish_file(path, bytes)
+                        } else {
+                            t.media.update(line)
+                        }
                         if let Some(timing) = &mut t.media.timing {
                             if line.starts_with('M') && timing.metadata_ms.is_none() {
-                                timing.metadata_ms = Some(started.elapsed().as_millis() as u64);
+                                timing.metadata_ms =
+                                    Some(received.duration_since(started).as_millis() as u64);
                             }
                             if line.starts_with('D')
                                 && t.media.received > 0.
                                 && t.media.first_progress_ms.is_none()
                             {
                                 t.media.first_progress_ms =
-                                    Some(started.elapsed().as_millis() as u64);
+                                    Some(received.duration_since(started).as_millis() as u64);
                                 timing.priority_progress_ms =
-                                    promoted.map(|t| t.elapsed().as_millis() as u64);
+                                    promoted.map(|t| received.duration_since(t).as_millis() as u64);
+                                timing.transport = trace.snapshot();
+                                timing.internal_retries = retries.load(Ordering::Relaxed);
                             }
                         }
                     }

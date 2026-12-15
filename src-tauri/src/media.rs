@@ -143,13 +143,16 @@ impl Request {
             .arg("--ffmpeg-location").arg(tools)
             .arg("-P").arg(folder).arg("-P").arg(format!("temp:{}",work.display()))
             .arg("-o").arg(format!("%(title).100s [%(id)s] [{label}].%(ext)s"))
-            .args(["--print","before_dl:M%(.{title,channel,uploader,id,duration_string,playlist_index,playlist_count})j",
-                   "--print","post_process:P%(id)j","--print","after_move:F%(filepath)j",
+            .args(["--print","before_dl:YTM|M%(.{title,channel,uploader,id,duration_string,playlist_index,playlist_count})j",
+                   "--print","post_process:YTM|P%(id)j","--print","after_move:YTM|F%(filepath)j",
                    "--progress","--progress-delta","0.4","--progress-template",
-                   "download:D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
+                   "download:YTM|D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
         cmd.args(["--proxy", proxy, "--downloader", "native"]);
         if self.private {
             cmd.arg("--no-cache-dir");
+        } else {
+            // --print implies quiet. Keep site-requested sleep notices on stdout.
+            cmd.arg("--no-quiet");
         }
         if metadata && self.format != "Original" {
             cmd.arg("--embed-metadata");
@@ -252,7 +255,26 @@ pub enum Status {
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
+pub struct Transport {
+    pub connections: u32,
+    pub attempts: u32,
+    pub connect_after_ms: u64,
+    pub dns_ms: Option<u64>,
+    pub tcp_ms: Option<u64>,
+    pub encrypted_after_ms: Option<u64>,
+    pub throttled_ms: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
 pub struct Timing {
+    pub transport: Option<Transport>,
+    pub site_wait_ms: Option<u64>,
+    pub internal_retries: u32,
+    pub dispatch_ms: Option<u64>,
+    pub metadata_enabled: bool,
+    pub lookup: Option<crate::preview::LookupTiming>,
+    pub before_priority: Option<bool>,
     pub lookup_ms: Option<u64>,
     pub cache_age_ms: Option<u64>,
     pub ready_ms: Option<u64>,
@@ -335,26 +357,38 @@ impl Media {
             files: vec![],
         }
     }
+    pub fn completed_file(line: &str) -> Option<(String, u64)> {
+        let path = serde_json::from_str::<String>(line.strip_prefix('F')?).ok()?;
+        let metadata = std::fs::metadata(&path).ok()?;
+        metadata.is_file().then_some((path, metadata.len()))
+    }
+    pub fn finish_file(&mut self, path: String, size: u64) {
+        self.mb = size as f64 / 1e6;
+        if !self.files.contains(&path) {
+            self.files.push(path.clone())
+        }
+        self.file = Some(path);
+        self.completed += 1;
+    }
     pub fn update(&mut self, line: &str) {
+        if let Some(delay) = line
+            .strip_prefix("[download] Sleeping ")
+            .and_then(|s| s.strip_suffix(" seconds as required by the site..."))
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|s| s.is_finite() && *s >= 0.)
+        {
+            if self.first_progress_ms.is_none() {
+                if let Some(timing) = self.timing.as_mut() {
+                    let ms = timing.site_wait_ms.get_or_insert(0);
+                    *ms = ms.saturating_add((delay * 1000.).round() as u64);
+                }
+            }
+            return;
+        }
         if line.starts_with('P') {
             self.phase = "Processando".into();
             self.speed = 0.;
             self.eta = None;
-            return;
-        }
-        if let Some(data) = line.strip_prefix('F') {
-            if let Ok(path) = serde_json::from_str::<String>(data) {
-                if let Ok(meta) = std::fs::metadata(&path) {
-                    if meta.is_file() {
-                        self.mb = meta.len() as f64 / 1e6;
-                        if !self.files.contains(&path) {
-                            self.files.push(path.clone());
-                        }
-                        self.file = Some(path);
-                        self.completed += 1;
-                    }
-                }
-            }
             return;
         }
         if let Some(data) = line.strip_prefix('M') {

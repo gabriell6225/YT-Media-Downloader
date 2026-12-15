@@ -7,6 +7,8 @@ use std::{
 
 #[derive(Clone, Serialize)]
 pub struct Preview {
+    #[serde(skip)]
+    expiry: Option<u64>,
     pub title: String,
     pub channel: String,
     pub duration: String,
@@ -58,6 +60,7 @@ impl Preview {
             hs
         };
         Ok(Self {
+            expiry: expiry(&v),
             title: text("title"),
             channel: text("channel"),
             duration: text("duration_string"),
@@ -75,8 +78,28 @@ impl Preview {
         })
     }
 }
+#[derive(Clone, Copy, Default, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    #[default]
+    Preview,
+    Review,
+    Interest,
+    Sequence,
+    Priority,
+}
+#[derive(Clone, Copy, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LookupTiming {
+    pub origin: Origin,
+    pub spawn_ms: Option<u64>,
+    pub response_ms: Option<u64>,
+    pub parse_ms: Option<u64>,
+}
 #[derive(Clone)]
 pub struct Source {
+    pub lookup: LookupTiming,
+    pub produced: Instant,
     pub raw: Arc<Vec<u8>>,
     pub age_ms: u64,
     pub lookup_ms: u64,
@@ -85,25 +108,26 @@ pub struct Source {
 
 // Prefer an early refresh to handing expired signed URLs to the downloader.
 // For sources without an explicit expiry keep the conservative two-minute TTL.
-fn lifetime(data: &[u8], now: u64) -> Duration {
-    let expiry = serde_json::from_slice::<Value>(data).ok().and_then(|v| {
-        v["formats"]
-            .as_array()?
-            .iter()
-            .filter_map(|f| {
-                let u = url::Url::parse(f["url"].as_str()?).ok()?;
-                u.query_pairs()
-                    .find(|(k, _)| k == "expire")?
-                    .1
-                    .parse::<u64>()
-                    .ok()
-            })
-            .min()
-    });
+fn expiry(v: &Value) -> Option<u64> {
+    v["formats"]
+        .as_array()?
+        .iter()
+        .filter_map(|f| {
+            let u = url::Url::parse(f["url"].as_str()?).ok()?;
+            u.query_pairs()
+                .find(|(k, _)| k == "expire")?
+                .1
+                .parse::<u64>()
+                .ok()
+        })
+        .min()
+}
+fn lifetime(expiry: Option<u64>, now: u64) -> Duration {
     Duration::from_secs(expiry.map_or(120, |t| t.saturating_sub(now + 60).min(900)))
 }
 
 struct Recent {
+    lookup: LookupTiming,
     ttl: Duration,
     lookup_ms: u64,
     url: String,
@@ -135,6 +159,8 @@ impl Probe {
             return None;
         }
         self.find(url, |r| Source {
+            lookup: r.lookup,
+            produced: r.when,
             raw: r.raw.clone(),
             age_ms: r.when.elapsed().as_millis() as u64,
             lookup_ms: r.lookup_ms,
@@ -164,7 +190,7 @@ impl Probe {
     pub fn invalidate(&self, url: &str) {
         self.recent.lock().unwrap().retain(|r| r.url != url);
     }
-    pub fn adopt(&self, worker: &Probe) -> bool {
+    pub fn adopt(&self, worker: &Probe, origin: Origin) -> bool {
         let Some(mut entry) = worker.recent.lock().unwrap().pop_front() else {
             return false;
         };
@@ -172,7 +198,8 @@ impl Probe {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        entry.ttl = lifetime(&entry.raw, now);
+        entry.lookup.origin = origin;
+        entry.ttl = lifetime(entry.preview.expiry, now);
         if entry.ttl.is_zero() {
             return false;
         }
@@ -193,6 +220,7 @@ impl Probe {
         self.remember(Recent {
             url,
             ttl: Duration::from_secs(120),
+            lookup: LookupTiming::default(),
             lookup_ms: 0,
             when: Instant::now(),
             raw: Arc::new(data),
@@ -281,7 +309,9 @@ impl Probe {
             }
             *job = Some((token, handle));
         }
+        let spawned = Instant::now();
         let result = child.wait_with_output();
+        let received = Instant::now();
         let mut job = self.job.lock().unwrap();
         if job.as_ref().map(|j| j.0) != Some(token) {
             return Err("Análise cancelada.".into());
@@ -302,6 +332,12 @@ impl Probe {
         self.remember(Recent {
             url,
             ttl: Duration::from_secs(120),
+            lookup: LookupTiming {
+                spawn_ms: Some(spawned.duration_since(started).as_millis() as u64),
+                response_ms: Some(received.duration_since(spawned).as_millis() as u64),
+                parse_ms: Some(received.elapsed().as_millis() as u64),
+                ..Default::default()
+            },
             lookup_ms: started.elapsed().as_millis() as u64,
             when: Instant::now(),
             raw: Arc::new(output.stdout),
@@ -344,11 +380,12 @@ mod expiry_tests {
     #[test]
     fn signed_links_respect_earliest_expiry_and_refresh_margin() {
         let data=br#"{"formats":[{"url":"https://example.org/a?expire=7000"},{"url":"https://example.org/b?expire=1100"}]}"#;
+        let data = expiry(&serde_json::from_slice(data).unwrap());
         assert_eq!(lifetime(data, 1000), Duration::from_secs(40));
         assert_eq!(lifetime(data, 1030), Duration::from_secs(10));
         assert!(lifetime(data, 1060).is_zero());
         assert_eq!(lifetime(data, 0), Duration::from_secs(900));
-        assert_eq!(lifetime(b"{}", 1000), Duration::from_secs(120));
+        assert_eq!(lifetime(None, 1000), Duration::from_secs(120));
         let p = Probe::default();
         p.cache_fixture("a".into(), b"{}".to_vec());
         p.recent.lock().unwrap().front_mut().unwrap().when -= Duration::from_secs(100);

@@ -34,3 +34,32 @@ test("private and legacy entries do not expose metrics", () => {
   assert.equal(diagnostics({ ...m, private: true }), "");
   assert.equal(diagnostics({}), "");
 });
+
+test("prediction and transport metrics distinguish site wait from network timing", () => {
+  const timing = {
+    ...m.timing,
+    lookup: { origin: "review", parse_ms: 4, response_ms: 4410 },
+    before_priority: true,
+    site_wait_ms: 4000,
+    internal_retries: 1,
+    transport: {
+      host: "secret",
+      dns_ms: 12,
+      tcp_ms: 32,
+      connect_after_ms: 4100,
+      encrypted_after_ms: 4200,
+      throttled_ms: 75,
+      connections: 1,
+      attempts: 2,
+    },
+  };
+  const report = diagnostics({ ...m, timing });
+  assert.match(report, /Seleção do lote/);
+  assert.match(report, /pronta antes da prioridade/);
+  assert.match(report, /Espera informada pela fonte · 4000 ms/);
+  assert.match(report, /Resolução DNS · 12 ms/);
+  assert.match(report, /Tentativas TCP · 2/);
+  assert.match(report, /resposta criptografada · 4200 ms/);
+  assert.doesNotMatch(report, /secret/);
+  assert.equal(diagnostics({ ...m, private: true, timing }), "");
+});

@@ -4865,7 +4865,7 @@ dependencies = [
 
 [[package]]
 name = "yt-media-downloader"
-version = "0.7.0"
+version = "0.7.5"
 dependencies = [
  "rfd",
  "serde",

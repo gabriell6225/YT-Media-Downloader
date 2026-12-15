@@ -6,6 +6,7 @@ import {
   prepare,
   applyGroup,
   requests,
+  reviewPlan,
 } from "../src/batch-model.ts";
 
 const defaults = {
@@ -67,4 +68,31 @@ test("mixed links preserve audio-only rules and Original", () => {
     row.checked = false;
   });
   assert.deepEqual(requests(items, false), []);
+});
+
+test("bounded review protects album order and excludes private, unchecked and unavailable items", () => {
+  const candidates = expand(
+    playlist,
+    Array.from({ length: 50 }, (_, i) => ({
+      id: String(i).padStart(11, "0"),
+      title: "Faixa " + i,
+      available: i !== 3,
+    })),
+  );
+  const { items } = prepare(candidates, defaults);
+  const hints = new Map([
+    [items[19], "marked"],
+    [items[38], "edited"],
+    [items[40], "edited"],
+    [items[3], "marked"],
+  ]);
+  items[40].checked = false;
+  const before = requests(items, false);
+  const suggested = reviewPlan(items, hints, false);
+  assert.deepEqual(
+    suggested.map((c) => c.url),
+    [0, 1, 38, 19, 2, 4].map((i) => items[i].url),
+  );
+  assert.deepEqual(reviewPlan(items, hints, true), []);
+  assert.deepEqual(requests(items, false), before);
 });
