@@ -1,5 +1,5 @@
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
-import { copiedLink } from "./features";
+import { copiedLink, emptyClipboard } from "./features";
 
 const review = document.getElementById("reviewLink")!;
 const box = document.getElementById("clipboardSuggestion")!;
@@ -29,8 +29,10 @@ export function watch(enabled: boolean, open: (link: string) => void) {
         }
       }
       first = false;
-    } catch {
-      /* Non-text content and temporarily busy clipboards are ignored. */
+    } catch (error) {
+      // An empty clipboard is a valid baseline. If busy, retry the initial
+      // read so a link copied during private mode cannot surface on resume.
+      if (emptyClipboard(error)) first = false;
     }
     if (token === generation) timer = window.setTimeout(poll, 1100);
   }

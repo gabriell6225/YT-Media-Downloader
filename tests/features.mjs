@@ -60,3 +60,19 @@ test("Playlist position survives filtering", () => {
   );
   assert.equal(requests(items, false)[0].position, 2);
 });
+
+import { emptyClipboard } from "../src/features.ts";
+test("Empty clipboard starts monitoring, a busy one keeps the privacy baseline pending", () => {
+  assert.equal(
+    emptyClipboard(
+      "The clipboard contents were not available in the requested format or the clipboard is empty.",
+    ),
+    true,
+  );
+  assert.equal(
+    emptyClipboard(
+      "The native clipboard is not accessible due to being held by another party.",
+    ),
+    false,
+  );
+});

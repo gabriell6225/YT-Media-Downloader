@@ -88,3 +88,10 @@ export function selection(
     );
   return result;
 }
+
+// Tauri Clipboard Manager serializes arboard's ContentNotAvailable as text.
+export function emptyClipboard(error: unknown) {
+  return String(error).includes(
+    "clipboard contents were not available in the requested format or the clipboard is empty",
+  );
+}
