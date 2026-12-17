@@ -123,32 +123,34 @@ mod ipc {
     async fn start_batch(
         items: Vec<crate::engine::BatchItem>,
         use_picked: bool,
+        conflict: Option<crate::engine::Conflict>,
         queue: State<'_, Queue>,
     ) -> Result<Vec<u64>, String> {
         let q = queue.inner().clone();
-        tauri::async_runtime::spawn_blocking(move || q.add_batch(items, use_picked))
-            .await
-            .map_err(|e| e.to_string())?
+        tauri::async_runtime::spawn_blocking(move || {
+            q.submit(items, use_picked, conflict.unwrap_or_default())
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     #[tauri::command]
     pub async fn start_download(
         request: Request,
         use_picked: Option<bool>,
+        conflict: Option<crate::engine::Conflict>,
         queue: State<'_, Queue>,
     ) -> Result<u64, String> {
         blocking(queue, move |queue| {
-            if use_picked == Some(true) {
-                let path = queue
-                    .picked
-                    .lock()
-                    .unwrap()
-                    .last()
-                    .cloned()
-                    .ok_or("Escolha uma pasta.")?;
-                return queue.add_in(request, path);
-            }
-            queue.add(request)
+            Ok(queue
+                .submit(
+                    vec![crate::engine::BatchItem::single(request)],
+                    use_picked.unwrap_or(false),
+                    conflict.unwrap_or_default(),
+                )?
+                .first()
+                .copied()
+                .unwrap_or_default())
         })
         .await
     }
@@ -165,6 +167,37 @@ mod ipc {
         blocking(queue, move |q| q.control(id, action)).await
     }
     pub fn run() {
+        let mut context = tauri::generate_context!();
+        let root = std::env::current_exe()
+            .expect("Executável")
+            .parent()
+            .unwrap()
+            .to_owned();
+        let portable = root.join("portable.flag").is_file();
+        if portable {
+            let data = root.join("Data");
+            let probe = data.join(format!(".write-{}", std::process::id()));
+            if std::fs::create_dir_all(&data)
+                .and_then(|_| std::fs::File::create_new(&probe))
+                .and_then(|file| {
+                    drop(file);
+                    std::fs::remove_file(&probe)
+                })
+                .is_err()
+            {
+                rfd::MessageDialog::new()
+                    .set_title("YT-Media-Downloader portátil")
+                    .set_description(
+                        "Extraia o ZIP em uma pasta com permissão de escrita e tente novamente.",
+                    )
+                    .show();
+                return;
+            }
+            context.config_mut().identifier.push_str(".portable");
+            context.config_mut().app.app_directories_override = Some(
+                tauri::utils::config::AppDirectoriesOverride::Root(data.join("WebView")),
+            );
+        }
         tauri::Builder::default()
             .plugin(tauri_plugin_single_instance::init(|app, _, _| {
                 if let Some(win) = app.get_webview_window("main") {
@@ -173,13 +206,18 @@ mod ipc {
                 }
             }))
             .plugin(tauri_plugin_opener::init())
-            .setup(|app| {
+            .plugin(tauri_plugin_notification::init())
+            .setup(move |app| {
                 let dir = app.path().resource_dir()?.join("tools");
-                app.manage(Queue::restore(
-                    dir,
-                    app.path().download_dir()?,
-                    app.path().app_local_data_dir()?,
-                )?);
+                app.manage(if portable {
+                    Queue::portable(dir, &root)?
+                } else {
+                    Queue::restore(
+                        dir,
+                        app.path().download_dir()?,
+                        app.path().app_local_data_dir()?,
+                    )?
+                });
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
@@ -199,7 +237,7 @@ mod ipc {
                 open_folder,
                 recycle_download
             ])
-            .build(tauri::generate_context!())
+            .build(context)
             .expect("Falha ao iniciar o YT-Media-Downloader")
             .run(|app, event| {
                 if matches!(event, tauri::RunEvent::Exit) {

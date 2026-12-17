@@ -14,6 +14,7 @@ import {
   type Item,
 } from "./batch-model";
 import "./batch.css";
+import { enqueue } from "./conflicts";
 
 type Parsed = { urls: string[]; invalid: number; duplicates: number };
 interface Playlist {
@@ -301,7 +302,12 @@ async function analyze() {
         if (!data.playlist || !data.entries.length)
           throw new Error("Playlist vazia ou indisponível.");
         if (parsed.urls.length === 1) title = data.title;
-        candidates.push(...expand(url, data.entries));
+        candidates.push(
+          ...expand(url, data.entries).map((row) => ({
+            ...row,
+            playlist: data.title,
+          })),
+        );
       } catch (err) {
         if (generation !== current) return;
         failed.push(url + " · " + String(err));
@@ -363,10 +369,11 @@ start.onclick = async () => {
   back.disabled = true;
   message("Salvando a seleção na fila…");
   try {
-    const ids = await invoke<number[]>("start_batch", {
+    const ids = await enqueue<number[]>("start_batch", {
       items: requests(items, privateMode),
       usePicked: picked,
     });
+    if (ids === null) return;
     modal.close();
     completed(ids.length);
   } catch (e) {

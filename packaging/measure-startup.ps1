@@ -9,11 +9,11 @@ try {
     if ((Get-FileHash -LiteralPath $old).Hash -ne 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5') {
         throw 'Baseline checksum mismatch'
     }
-    $samples = @{ '0.6.5' = @(); '0.7.5' = @() }
+    $samples = @{ '0.6.5' = @(); '0.8.0' = @() }
     foreach ($round in 1..5) {
-        $order = if ($round % 2) { '0.6.5','0.7.5' } else { '0.7.5','0.6.5' }
+        $order = if ($round % 2) { '0.6.5','0.8.0' } else { '0.8.0','0.6.5' }
         foreach ($build in $order) {
-            $path = if ($build -eq '0.7.5') { $current } else { $old }
+            $path = if ($build -eq '0.8.0') { $current } else { $old }
             $clock = [Diagnostics.Stopwatch]::StartNew()
             $version = & $path --ignore-config --no-plugin-dirs --version
             $clock.Stop()
@@ -21,7 +21,7 @@ try {
             $samples[$build] += $clock.ElapsedMilliseconds
         }
     }
-    foreach ($build in '0.6.5','0.7.5') {
+    foreach ($build in '0.6.5','0.8.0') {
         $median = ($samples[$build] | Sort-Object)[2]
         "Startup $build yt-dlp --version median $median ms, samples (ms) $($samples[$build] -join ', ')"
     }

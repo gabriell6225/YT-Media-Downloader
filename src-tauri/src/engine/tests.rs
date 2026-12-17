@@ -161,10 +161,17 @@ fn check_format(format: &str, expected: &[&str]) {
     q.control(Some(id), Action::Remove).unwrap();
     assert!(path.is_file() && q.list().is_empty());
     let before = fs::metadata(&path).unwrap().modified().unwrap();
-    let retry = q.add(m.request).unwrap();
+    assert!(q
+        .add(m.request.clone())
+        .unwrap_err()
+        .starts_with("DUPLICATE|"));
+    let retry = q
+        .submit(vec![BatchItem::single(m.request)], false, Conflict::Copy)
+        .unwrap()[0];
     wait_until(|| q.list()[0].state != Status::Active);
     let second = q.list().pop().unwrap();
     assert_eq!(second.state, Status::Done, "{:?}", second.error);
+    assert_ne!(PathBuf::from(second.file.unwrap()), path);
     assert_eq!(before, fs::metadata(&path).unwrap().modified().unwrap());
     q.control(Some(retry), Action::Remove).unwrap();
     fs::remove_dir_all(root).unwrap();
@@ -526,6 +533,7 @@ fn batch_rolls_back_and_preserves_individual_quality() {
         req.url = url.into();
         req.quality = quality.into();
         BatchItem {
+            playlist: String::new(),
             request: req,
             title: "Faixa".into(),
         }
@@ -846,6 +854,7 @@ fn batch50() -> Vec<BatchItem> {
             r.url = format!("https://youtu.be/{i:011}");
             r.private = i == 4;
             BatchItem {
+                playlist: String::new(),
                 request: r,
                 title: format!("Mídia {i}"),
             }
@@ -1077,6 +1086,7 @@ fn confirmation_joins_review_and_observes_actual_site_wait() {
     assert!(q.list().is_empty());
     q.add_batch(
         vec![BatchItem {
+            playlist: String::new(),
             request: r,
             title: "Teste".into(),
         }],
@@ -1166,5 +1176,97 @@ fn prediction_keeps_album_order_and_avoids_private_lookups() {
         timing.slot_ms.unwrap()
     );
     q.shutdown();
+    fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+fn portable_relocation_keeps_partial_and_settings() {
+    let root = temp();
+    let moved = root.with_extension("moved");
+    let q = Queue::portable(tools(), &root).unwrap();
+    let mut settings = q.settings.lock().unwrap().clone();
+    settings.organization = Group::Artist;
+    q.save_settings(settings).unwrap();
+    let mut m = Media::new(90001, request().validate().unwrap());
+    m.destination = root.join("Downloads");
+    m.state = Status::Paused;
+    let work = m.destination.join(".yt-media-90001");
+    fs::create_dir(&work).unwrap();
+    fs::write(work.join("a.part"), b"partial").unwrap();
+    q.tasks.lock().unwrap().push(Task {
+        media: m,
+        work,
+        running: None,
+        worker: None,
+        removed: false,
+        held: false,
+        attempts: 0,
+        interest: None,
+        promoted: None,
+    });
+    q.shutdown();
+    drop(q);
+    fs::rename(&root, &moved).unwrap();
+    let q = Queue::portable(tools(), &moved).unwrap();
+    let s = q.settings.lock().unwrap().clone();
+    assert_eq!(s.folder, moved.join("Downloads"));
+    assert_eq!(s.organization, Group::Artist);
+    assert_eq!(q.list()[0].destination, s.folder);
+    assert_eq!(
+        fs::read(q.tasks.lock().unwrap()[0].work.join("a.part")).unwrap(),
+        b"partial"
+    );
+    q.shutdown();
+    fs::remove_dir_all(moved).unwrap();
+}
+
+#[test]
+fn safe_group_names_and_missing_fields() {
+    let data = serde_json::json!({"channel":"Canal","album":"NUL.txt"});
+    assert_eq!(
+        library::group_name(Group::Artist, "", &data).unwrap(),
+        "Canal"
+    );
+    assert_eq!(
+        library::group_name(Group::Album, "", &data).unwrap(),
+        "_NUL.txt"
+    );
+    assert_eq!(
+        library::group_name(Group::Album, "", &serde_json::Value::Null).unwrap(),
+        "Sem álbum"
+    );
+    let name = library::group_name(Group::Playlist, "../teste: 1", &data).unwrap();
+    assert_eq!(name, "_teste_ 1");
+    assert!(library::group_name(Group::Flat, "abc", &data).is_none());
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn album_skip_copy_and_disk_detection() {
+    let q = fixture(false);
+    q.settings.lock().unwrap().organization = Group::Album;
+    let path = q.folder.join("fixture.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    data["album"] = "Disco / 1".into();
+    fs::write(path, data.to_string()).unwrap();
+    let item = || BatchItem::single(request());
+    q.add(request()).unwrap();
+    let mut other = item();
+    other.request.quality = "320 kbps".into();
+    assert_eq!(
+        q.submit(vec![item(), other], false, Conflict::Skip)
+            .unwrap()
+            .len(),
+        1
+    );
+    wait_until(|| q.list().iter().all(|m| m.state == Status::Done));
+    let first = q.list().pop().unwrap().file.unwrap();
+    assert!(PathBuf::from(&first).starts_with(q.folder.join("Disco _ 1")));
+    q.control(None, Action::Clear).unwrap();
+    assert!(q.add(request()).unwrap_err().starts_with("DUPLICATE|"));
+    q.submit(vec![item()], false, Conflict::Copy).unwrap();
+    wait_until(|| q.list()[0].state == Status::Done);
+    assert!(q.list()[0].file.as_ref().unwrap().ends_with("(2).mp3"));
+    assert!(PathBuf::from(first).is_file());
     fs::remove_dir_all(q.folder).unwrap();
 }

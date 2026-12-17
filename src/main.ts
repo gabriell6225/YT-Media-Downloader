@@ -260,11 +260,17 @@ function render() {
     `<span class="light ${count ? "on" : ""}"></span>${count === 1 ? "1 download ativo" : count + " downloads ativos"}<span class="divider"></span>${icon(ArrowDown)}${speed(active.reduce((sum, m) => sum + m.speed, 0))}${preferences.bandwidth ? '<span class="divider"></span><span class="ceiling">Limite global · ' + globalRate() + "</span>" : ""}`,
   );
 }
+import { alertTracker } from "./alerts";
+import { sendAlerts } from "./notifications";
+import { enqueue } from "./conflicts";
+const track = alertTracker();
 let revision = 0;
 async function refresh() {
   const version = ++revision;
   const next = await invoke<Media[]>("list_downloads");
   if (version !== revision) return;
+  const messages = track(next);
+  if (preferences.notifications) void sendAlerts(messages);
   queue = next;
   if (info.open && selected) {
     const latest = queue.find((m) => m.id === selected.id);
@@ -798,7 +804,11 @@ async function batch(source: string, auto: boolean) {
     search(false);
     $("main").scrollTop = 0;
     void sync();
-    notify(count + " download(s) na fila.");
+    notify(
+      count
+        ? count + " download(s) na fila."
+        : "Todos os itens repetidos foram ignorados.",
+    );
   });
 }
 $("#bulk").onclick = () => void batch(url.value.trim(), false);
@@ -867,10 +877,11 @@ $("#options").onsubmit = async (e) => {
   submit.disabled = true;
   try {
     if (!isTauri()) throw new Error("Use o aplicativo para Windows.");
-    await invoke("start_download", {
+    const id = await enqueue<number>("start_download", {
       request: { ...request, url: link.value.trim() },
       usePicked: picked,
     });
+    if (id === null) return;
     url.value = "";
     filter = "all";
     search(false);

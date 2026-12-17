@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+import { allowAlerts } from "./notifications";
 export const audio = ["MP3", "Opus", "AAC", "OGG Vorbis", "Original"];
 export const rates = ["320 kbps", "256 kbps", "192 kbps", "128 kbps"];
 export function choices(
@@ -33,6 +34,8 @@ interface Settings {
   bandwidth: number;
   parallel: number;
   metadata: boolean;
+  notifications: boolean;
+  organization: string;
   folder: string;
   audioFolder: string | null;
 }
@@ -47,6 +50,8 @@ let factory: Settings = {
   bandwidth: 0,
   parallel: 2,
   metadata: false,
+  notifications: false,
+  organization: "flat",
   folder: "Downloads",
   audioFolder: null,
 };
@@ -66,6 +71,8 @@ const simple = id("prefSimple"),
   rate = id<HTMLSelectElement>("prefRate"),
   limit = id<HTMLInputElement>("prefLimit"),
   parallel = id<HTMLSelectElement>("parallel"),
+  notifications = id<HTMLInputElement>("notifications"),
+  organization = id<HTMLSelectElement>("organization"),
   metadata = id<HTMLInputElement>("metadata"),
   separate = id<HTMLInputElement>("separate"),
   folder = id("prefFolder"),
@@ -148,6 +155,8 @@ function populate(p: Settings) {
   limit.value = p.bandwidth ? String(p.bandwidth / 125000) : "";
   parallel.value = String(p.parallel);
   metadata.checked = p.metadata;
+  notifications.checked = !!p.notifications;
+  organization.value = p.organization ?? "flat";
   shares();
   separate.checked = !!p.audioFolder;
   music.hidden = !separate.checked;
@@ -167,6 +176,8 @@ function draft(): Settings {
     bandwidth: Math.round(Number(limit.value) * 125000),
     parallel: Number(parallel.value),
     metadata: metadata.checked,
+    notifications: notifications.checked,
+    organization: organization.value,
     folder: folder.title,
     audioFolder: separate.checked ? music.title : null,
   };
@@ -218,12 +229,26 @@ export function initPreferences(notify: (message: string) => void) {
       return;
     }
     const settings = draft();
+    let denied = false;
     try {
+      if (
+        isTauri() &&
+        settings.notifications &&
+        !preferences.notifications &&
+        !(await allowAlerts())
+      ) {
+        settings.notifications = notifications.checked = false;
+        denied = true;
+      }
       if (isTauri()) await invoke("save_settings", { settings });
       preferences = settings;
       document.dispatchEvent(new Event("preferencesChanged"));
       prefs.close();
-      notify("Preferências salvas");
+      notify(
+        denied
+          ? "Preferências salvas sem avisos. Confira as permissões do sistema."
+          : "Preferências salvas",
+      );
     } catch (e) {
       showError(String(e));
     }
