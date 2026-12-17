@@ -5,6 +5,14 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     version: u8,
+    #[serde(default)]
+    pub(super) pattern: String,
+    #[serde(default)]
+    watch_clipboard: bool,
+    #[serde(default)]
+    theme: String,
+    #[serde(default)]
+    accent: String,
     advanced: bool,
     sound: bool,
     video: String,
@@ -38,6 +46,10 @@ impl Settings {
     pub(super) fn defaults(folder: PathBuf) -> Self {
         Self {
             version: 2,
+            pattern: String::new(),
+            watch_clipboard: false,
+            theme: String::new(),
+            accent: String::new(),
             advanced: false,
             sound: false,
             video: "MP4".into(),
@@ -62,6 +74,9 @@ impl Settings {
     }
     pub(super) fn valid(&self) -> bool {
         self.version == 2
+            && library::valid_pattern(&self.pattern)
+            && matches!(self.theme.as_str(), "" | "ocean" | "graphite")
+            && matches!(self.accent.as_str(), "" | "blue" | "mint" | "rose")
             && (1..=4).contains(&self.parallel)
             && (self.bandwidth == 0 || (1024..=1_073_741_824).contains(&self.bandwidth))
             && self.folder.is_absolute()

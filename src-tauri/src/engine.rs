@@ -3,11 +3,13 @@ mod prepare;
 pub use prepare::{Candidate, Interest};
 mod library;
 mod settings;
+mod statistics;
 mod storage;
 use crate::media::{Media, Request, Status};
 pub use library::{Conflict, Group};
 use serde::Deserialize;
 pub use settings::Settings;
+pub use statistics::Outcome;
 use std::{
     fs,
     io::{BufRead, BufReader},
@@ -54,6 +56,8 @@ struct Task {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BatchItem {
+    #[serde(default)]
+    position: usize,
     request: Request,
     title: String,
     #[serde(default)]
@@ -64,6 +68,7 @@ impl BatchItem {
         Self {
             request,
             title: String::new(),
+            position: 1,
             playlist: String::new(),
         }
     }
@@ -170,6 +175,9 @@ impl Queue {
         let mut accepted = vec![];
         let mut duplicates = vec![];
         for (i, mut item) in items.into_iter().enumerate() {
+            if item.position == 0 {
+                item.position = i + 1;
+            }
             item.request = item.request.validate()?;
             let dest = folder
                 .clone()
@@ -213,6 +221,7 @@ impl Queue {
             for t in &mut tasks[before..] {
                 t.media.batch_id = first;
                 t.media.organization = settings.organization;
+                t.media.pattern.clone_from(&settings.pattern);
             }
         }
         if let Err(e) = result.and_then(|_| self.save(&tasks)) {
@@ -269,6 +278,7 @@ impl Queue {
         fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
         let mut media = Media::new(id, request);
         media.destination = folder;
+        media.position = item.position;
         media.playlist = item.playlist.chars().take(300).collect();
         media.metadata = metadata && media.request.format != "Original";
         if !item.title.is_empty() {
@@ -627,6 +637,7 @@ impl Queue {
                     t.media.speed = 0.;
                     if !cancel.load(Ordering::Acquire) {
                         t.media.priority = false;
+                        t.media.finished_at = statistics::now();
                         match result {
                             Ok(()) if t.media.completed > 0 => {
                                 t.media.state = Status::Done;
@@ -713,6 +724,9 @@ impl Queue {
         {
             timing.spawn_ms = Some(spawn_ms);
         }
+        let raw = info
+            .as_ref()
+            .and_then(|s| m.request.captions.as_ref().map(|_| s.raw.clone()));
         if let Some(data) = info {
             use std::io::Write;
             let mut stdin = child.stdin.take().unwrap();
@@ -743,9 +757,12 @@ impl Queue {
         let trace = relay.trace.clone();
         let organization = m.organization;
         let playlist = m.playlist.clone();
+        let pattern = m.pattern.clone();
+        let position = m.position;
         let output = thread::spawn(move || {
             let mut completed = None;
             let mut group = None;
+            let mut stem = None;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let line = match line.strip_prefix("YTM|") {
                     Some(event) => event,
@@ -757,6 +774,7 @@ impl Queue {
                     trace.formats(received);
                     if let Ok(data) = serde_json::from_str(json) {
                         group = library::group_name(organization, &playlist, &data);
+                        stem = library::filename(&pattern, position, &data);
                     }
                 }
                 // The destination may be a slow disk. Stat the file before locking the queue.
@@ -792,7 +810,7 @@ impl Queue {
                     }
                 }
             }
-            (completed, group)
+            (completed, group, stem)
         });
         let result = loop {
             if cancel.load(Ordering::Acquire) {
@@ -814,11 +832,28 @@ impl Queue {
         // A descendant holding a pipe must not keep the worker blocked.
         #[cfg(windows)]
         drop(job);
-        let (completed, group) = output.join().map_err(|_| "Falha ao ler a saída.")?;
+        let (completed, group, stem) = output.join().map_err(|_| "Falha ao ler a saída.")?;
         let err = errors.join().unwrap_or_default();
         let status = result.map_err(|e| e.to_string())?;
         if status.success() {
             if let Some((path, bytes)) = completed {
+                if cancel.load(Ordering::Acquire) {
+                    return Err("Cancelado.".into());
+                }
+                let captions = if let Some(choice) = &m.request.captions {
+                    if let Some(t) = self
+                        .tasks
+                        .lock()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|t| t.media.id == id)
+                    {
+                        t.media.phase = "Salvando legendas".into();
+                    }
+                    choice.fetch(&self.tools, work, m, raw, &relay.url, cancel)
+                } else {
+                    vec![]
+                };
                 if cancel.load(Ordering::Acquire) {
                     return Err("Cancelado.".into());
                 }
@@ -827,8 +862,24 @@ impl Queue {
                     work,
                     std::path::Path::new(&path),
                     group.as_deref(),
+                    stem.as_deref(),
                 )
                 .map_err(|e| format!("Não foi possível salvar a mídia. {e}"))?;
+                let mut missing = Vec::new();
+                let mut files = Vec::new();
+                for (lang, file) in captions {
+                    let name = format!("{}.{lang}", target.file_stem().unwrap().to_string_lossy());
+                    match library::publish(
+                        &m.destination,
+                        work,
+                        &file,
+                        group.as_deref(),
+                        Some(&name),
+                    ) {
+                        Ok(p) => files.push(p.to_string_lossy().into_owned()),
+                        Err(_) => missing.push(lang),
+                    }
+                }
                 if let Some(t) = self
                     .tasks
                     .lock()
@@ -836,6 +887,13 @@ impl Queue {
                     .iter_mut()
                     .find(|t| t.media.id == id)
                 {
+                    t.media.files.extend(files);
+                    if !missing.is_empty() {
+                        t.media.caption_warning = format!(
+                            "Legendas indisponíveis ou com erro · {}",
+                            missing.join(", ")
+                        );
+                    }
                     t.media
                         .finish_file(target.to_string_lossy().into_owned(), bytes);
                 }

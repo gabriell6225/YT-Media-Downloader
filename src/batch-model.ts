@@ -7,6 +7,7 @@ export type Entry = {
 };
 export type Candidate = Entry & {
   playlist?: string;
+  position?: number;
   music: boolean;
   url: string;
 };
@@ -51,7 +52,8 @@ export function expand(url: string, entries?: Entry[]): Candidate[] {
   const rows = entries ?? [
     { id, title: "", channel: "", seconds: null, available: !!id },
   ];
-  return rows.map((row) => ({
+  return rows.map((row, i) => ({
+    position: entries ? i + 1 : undefined,
     ...row,
     music,
     url: source.origin + "/watch?v=" + row.id,
@@ -109,6 +111,7 @@ export function requests(items: Item[], privateMode: boolean) {
         quality: row.quality,
         private: privateMode,
       },
+      position: row.position ?? items.indexOf(row) + 1,
       title: row.title || row.id,
       playlist: row.playlist ?? "",
     }));

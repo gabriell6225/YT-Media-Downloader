@@ -116,6 +116,13 @@ impl Queue {
         let Some(path) = &self.store else {
             return Ok(());
         };
+        if tasks
+            .iter()
+            .any(|t| t.media.finished_at > 0 && !t.media.request.private)
+            && statistics::record(path, tasks, false).is_err()
+        {
+            eprintln!("Falha ao gravar as estatísticas locais.");
+        }
         let keep: Vec<_> = tasks
             .iter()
             .filter(|t| !t.removed && !t.media.request.private)
@@ -165,7 +172,18 @@ impl Queue {
                 || p.is_symlink()
                 || !matches!(
                     p.extension().and_then(|s| s.to_str()),
-                    Some("mkv" | "mp4" | "webm" | "ogg" | "opus" | "aac" | "m4a" | "mp3")
+                    Some(
+                        "srt"
+                            | "vtt"
+                            | "mkv"
+                            | "mp4"
+                            | "webm"
+                            | "ogg"
+                            | "opus"
+                            | "aac"
+                            | "m4a"
+                            | "mp3"
+                    )
                 )
             {
                 return Err("O caminho do arquivo mudou. Confira a pasta.".into());

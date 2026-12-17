@@ -14,6 +14,7 @@ import {
   type Item,
 } from "./batch-model";
 import "./batch.css";
+import { selection } from "./features";
 import { enqueue } from "./conflicts";
 
 type Parsed = { urls: string[]; invalid: number; duplicates: number };
@@ -369,8 +370,19 @@ start.onclick = async () => {
   back.disabled = true;
   message("Salvando a seleção na fila…");
   try {
+    const captions = selection(
+      get<HTMLSelectElement>("batchCaptionFormat").value,
+      get<HTMLInputElement>("manualCodes").value,
+      get<HTMLInputElement>("autoCodes").value,
+    );
     const ids = await enqueue<number[]>("start_batch", {
-      items: requests(items, privateMode),
+      items: requests(items, privateMode).map((item) => ({
+        ...item,
+        request: {
+          ...item.request,
+          captions: videos.includes(item.request.format) ? captions : undefined,
+        },
+      })),
       usePicked: picked,
     });
     if (ids === null) return;
@@ -419,6 +431,10 @@ export function openBatch(
   get("batchHeading").textContent = incognito
     ? "Download em lote · Incógnito"
     : "Download em lote";
+  get<HTMLDetailsElement>("batchCaptions").open = false;
+  get<HTMLInputElement>("manualCodes").value = get<HTMLInputElement>(
+    "autoCodes",
+  ).value = "";
   links.value = source;
   inspect.disabled = links.disabled = get("fileOpen").disabled = false;
   review(false);

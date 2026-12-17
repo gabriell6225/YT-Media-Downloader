@@ -348,6 +348,7 @@ impl Queue {
                 t.attempts = t.attempts.saturating_add(1);
                 if !adopted && t.media.priority && self.cached_source(&t.media).is_none() {
                     // No valid media URL. Leave every healthy transfer alone.
+                    t.media.finished_at = statistics::now();
                     t.media.state = Status::Error;
                     t.media.priority = false;
                     t.media.error = Some(if job.timeout {

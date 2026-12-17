@@ -4,7 +4,7 @@ import type { Media } from "./queue";
 export function diagnostics(m: Media): string {
   const t = m.timing;
   if (m.private || !t) return "";
-  const lines = ["YT-Media-Downloader v0.8.0 · Desempenho"];
+  const lines = ["YT-Media-Downloader v0.9.0 · Desempenho"];
   const ms = (label: string, value?: number | null) => {
     if (typeof value === "number" && Number.isFinite(value))
       lines.push(label + " · " + value + " ms");

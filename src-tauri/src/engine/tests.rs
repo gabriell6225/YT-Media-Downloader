@@ -7,6 +7,7 @@ fn request() -> Request {
         limit: 0,
         private: false,
         selection: None,
+        captions: None,
     }
 }
 #[test]
@@ -533,6 +534,7 @@ fn batch_rolls_back_and_preserves_individual_quality() {
         req.url = url.into();
         req.quality = quality.into();
         BatchItem {
+            position: 0,
             playlist: String::new(),
             request: req,
             title: "Faixa".into(),
@@ -854,6 +856,7 @@ fn batch50() -> Vec<BatchItem> {
             r.url = format!("https://youtu.be/{i:011}");
             r.private = i == 4;
             BatchItem {
+                position: 0,
                 playlist: String::new(),
                 request: r,
                 title: format!("Mídia {i}"),
@@ -1086,6 +1089,7 @@ fn confirmation_joins_review_and_observes_actual_site_wait() {
     assert!(q.list().is_empty());
     q.add_batch(
         vec![BatchItem {
+            position: 0,
             playlist: String::new(),
             request: r,
             title: "Teste".into(),
@@ -1269,4 +1273,82 @@ fn album_skip_copy_and_disk_detection() {
     assert!(q.list()[0].file.as_ref().unwrap().ends_with("(2).mp3"));
     assert!(PathBuf::from(first).is_file());
     fs::remove_dir_all(q.folder).unwrap();
+}
+
+#[test]
+fn custom_name_is_a_single_component() {
+    let data = serde_json::json!({"title":"CON","channel":"A/B"});
+    assert_eq!(library::filename("{titulo}", 1, &data).unwrap(), "_CON");
+    assert_eq!(
+        library::filename("{posicao} - {artista} - {album}", 5, &data).unwrap(),
+        "05 - A_B - Sem álbum"
+    );
+    assert!(!library::valid_pattern("../{titulo}"));
+    assert!(!library::valid_pattern("{outro}"));
+    assert!(library::filename("", 1, &data).is_none());
+}
+#[test]
+#[ignore]
+fn captions_and_stats() {
+    let base = fixture(false);
+    let root = base.folder.clone();
+    let q = Queue::restore(tools(), root.clone(), root.clone()).unwrap();
+    let path = root.join("fixture.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let sub = root.join("source.vtt");
+    fs::write(&sub, "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nTeste\n").unwrap();
+    let tracks = serde_json::json!({"en":[{"ext":"vtt","url":url::Url::from_file_path(sub).unwrap().as_str()}]});
+    data["subtitles"] = tracks.clone();
+    data["automatic_captions"] = tracks;
+    fs::write(path, data.to_string()).unwrap();
+    q.settings.lock().unwrap().pattern = "{posicao} - {titulo}".into();
+    fs::write(root.join("01 - Teste.mp4"), "original").unwrap();
+    for (format, private) in [("srt", false), ("vtt", true)] {
+        let mut r = request();
+        r.private = private;
+        r.format = "MP4".into();
+        r.quality = "720p".into();
+        let (manual, automatic) = if private {
+            (vec![], vec!["en"])
+        } else {
+            (vec!["en", "fr"], vec![])
+        };
+        r.captions = Some(
+            serde_json::from_value(
+                serde_json::json!({"format":format,"manual":manual,"automatic":automatic}),
+            )
+            .unwrap(),
+        );
+        let id = q
+            .submit(vec![BatchItem::single(r)], false, Conflict::Copy)
+            .unwrap()[0];
+        wait_until(|| {
+            q.list()
+                .iter()
+                .any(|m| m.id == id && m.state != Status::Active)
+        });
+        let m = q.list().into_iter().find(|m| m.id == id).unwrap();
+        assert_eq!(m.state, Status::Done, "{:?}", m.error);
+        assert_eq!(m.caption_warning.contains("fr"), !private);
+        let caption = PathBuf::from(m.file.unwrap()).with_extension(format!("en.{format}"));
+        assert!(
+            fs::read_to_string(&caption)
+                .unwrap_or_default()
+                .contains("Teste"),
+            "{caption:?} {}",
+            m.caption_warning
+        );
+        assert_eq!(q.statistics(false).unwrap().len(), 1);
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("01 - Teste.mp4")).unwrap(),
+        "original"
+    );
+    assert!(!fs::read_to_string(root.join("statistics.json"))
+        .unwrap()
+        .contains("Teste"));
+    q.statistics(true).unwrap();
+    assert!(q.statistics(false).unwrap().is_empty());
+    q.shutdown();
+    fs::remove_dir_all(root).unwrap();
 }

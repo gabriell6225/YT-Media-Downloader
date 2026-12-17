@@ -42,7 +42,7 @@ dialog .actions {
 }
 #prefs aside {
   padding: 18px 12px;
-  background: #181820;
+  background: var(--bar, #181820);
   border-right: 1px solid #353440;
 }
 #prefs aside button {
@@ -55,8 +55,8 @@ dialog .actions {
 }
 #prefs aside button[aria-pressed="true"],
 .segments button[aria-pressed="true"] {
-  background: #392e57;
-  color: #d4c3ff;
+  background: var(--wash, #392e57);
+  color: var(--tint, #d4c3ff);
 }
 #prefs aside button[aria-pressed="true"] svg {
   color: var(--lavender);
@@ -71,7 +71,7 @@ dialog .actions {
 }
 .card {
   border: 1px solid #383746;
-  background: #24242f;
+  background: var(--card, #24242f);
   border-radius: 13px;
   padding: 19px;
   margin-top: 18px;
@@ -95,15 +95,15 @@ dialog .actions {
   gap: 12px;
   justify-content: flex-start;
   text-align: left;
-  background: #191922;
+  background: var(--well, #191922);
   margin-top: 8px;
 }
 .choice {
   white-space: normal;
 }
 .choice[aria-pressed="true"] {
-  border-color: #9666ff;
-  background: #302847;
+  border-color: var(--tint, #9666ff);
+  background: var(--wash, #302847);
 }
 .choice:after {
   content: "";
@@ -115,9 +115,9 @@ dialog .actions {
   flex: none;
 }
 .choice[aria-pressed="true"]:after {
-  background: #ac86ff;
-  box-shadow: inset 0 0 0 3px #302847;
-  border-color: #ac86ff;
+  background: var(--tint, #ac86ff);
+  box-shadow: inset 0 0 0 3px var(--wash, #302847);
+  border-color: var(--tint, #ac86ff);
 }
 .choice small {
   display: block;
@@ -162,7 +162,7 @@ input[type="radio"] {
 }
 .segments {
   display: flex;
-  background: #13131c;
+  background: var(--well, #13131c);
   padding: 4px;
   border-radius: 10px;
   gap: 4px;
@@ -345,16 +345,16 @@ header #settings {
 #split span {
   flex: 1;
   height: 6px;
-  background: #986aff;
+  background: var(--tint, #986aff);
   border-radius: 4px;
 }
 #split span:nth-child(even) {
-  background: #b59aff;
+  background: var(--tint, #b59aff);
 }
 #priorityExample,
 #shareExample,
 .ceiling {
-  color: #c8b2ff;
+  color: var(--tint, #c8b2ff);
 }
 #clearDialog .actions {
   padding: 16px 0 0;
@@ -365,7 +365,7 @@ header #settings {
   scrollbar-width: thin;
 }
 #clearDone:hover {
-  color: #d9caff;
+  color: var(--tint, #d9caff);
 }
 @media (max-width: 910px) {
   #tools {
@@ -417,4 +417,156 @@ header #settings {
 }
 #duplicates button:first-child {
   margin-right: auto;
+}
+:root[data-theme="ocean"] {
+  --surface: #132638;
+  --canvas: #091521;
+  --edge: #294056;
+  --panel: #152536;
+  --card: #1d3145;
+  --well: #0a1929;
+  --bar: #0d1e2e;
+}
+:root[data-theme="graphite"] {
+  --surface: #222;
+  --canvas: #0c0c0c;
+  --edge: #393939;
+  --panel: #191919;
+  --card: #252525;
+  --well: #111;
+  --bar: #151515;
+}
+:root[data-accent="blue"] {
+  --lavender: #88ccff;
+  --primary: #1363bd;
+  --end: #1550a8;
+}
+:root[data-accent="mint"] {
+  --lavender: #77e4cf;
+  --primary: #087265;
+  --end: #006356;
+}
+:root[data-accent="rose"] {
+  --lavender: #ffa7ca;
+  --primary: #b42d68;
+  --end: #922259;
+}
+:root[data-accent]:not([data-accent=""]) {
+  --wash: color-mix(in srgb, var(--lavender) 15%, var(--surface));
+  --tint: color-mix(in srgb, var(--lavender) 78%, white);
+  --line: color-mix(in srgb, var(--lavender) 42%, var(--surface));
+}
+:focus-visible {
+  outline: 2px solid var(--lavender);
+  outline-offset: 2px;
+}
+#clipboardSuggestion,
+#sample,
+#tokens {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#clipboardSuggestion {
+  margin: 14px 0 -6px;
+  padding: 4px 10px 4px 16px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 13px;
+}
+#reviewLink,
+#sample span {
+  margin-left: auto;
+  color: var(--lavender);
+}
+#tokens button,
+#resetLook {
+  font-size: 12px;
+  color: var(--lavender);
+  background: var(--well, #191922);
+  margin-top: 10px;
+}
+#namePreview {
+  display: block;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+#sample {
+  margin: 12px 0;
+}
+#resetLook {
+  margin-top: 20px;
+}
+#stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 16px 0;
+}
+#stats div {
+  font-size: 13px;
+  color: var(--secondary);
+  background: var(--well, #191922);
+  border-radius: 10px;
+  padding: 12px;
+}
+#stats strong {
+  font-size: 20px;
+  display: block;
+  margin-top: 4px;
+  color: white;
+}
+#stats div:first-child strong {
+  color: var(--lavender);
+}
+#stats div:nth-child(3) strong {
+  color: #56d6a1;
+}
+#resetStats,
+#stats div:last-child strong {
+  color: #ffadbe;
+}
+.captions {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.captions summary {
+  cursor: pointer;
+  color: var(--lavender);
+  font-weight: 550;
+  padding: 5px 0;
+}
+.captions p {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.captions .batchLine {
+  margin-top: 10px;
+}
+.captions label {
+  flex: 1;
+}
+#captionList {
+  max-height: 135px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#captionList .check {
+  padding: 7px 4px;
+  margin: 0;
+  font-size: 13px;
+}
+#captionList input {
+  flex: none;
+}
+.metrics .warning {
+  color: #ffcf87;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:root[data-accent]:not([data-accent=""]) input[type="checkbox"] {
+  accent-color: var(--lavender) !important;
 }

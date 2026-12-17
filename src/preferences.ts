@@ -24,6 +24,10 @@ export function choices(
   if (values.includes(preferred)) el.value = preferred;
 }
 interface Settings {
+  pattern: string;
+  theme: string;
+  accent: string;
+  watchClipboard: boolean;
   version: number;
   advanced: boolean;
   sound: boolean;
@@ -40,6 +44,10 @@ interface Settings {
   audioFolder: string | null;
 }
 let factory: Settings = {
+  pattern: "",
+  theme: "",
+  accent: "",
+  watchClipboard: false,
   version: 2,
   advanced: false,
   sound: false,
@@ -83,6 +91,7 @@ function page(index: number) {
     el.hidden = i !== index;
     menus[i].setAttribute("aria-pressed", String(i === index));
   });
+  if (menus[index].id === "statsTab") void statistics();
   prefs.querySelector(".pages")!.scrollTop = 0;
 }
 menus.forEach((el, i) => (el.onclick = () => page(i)));
@@ -146,6 +155,12 @@ function shares() {
 limit.oninput = parallel.onchange = shares;
 function populate(p: Settings) {
   mode(p.advanced);
+  theme.value = p.theme ?? "";
+  accent.value = p.accent ?? "";
+  applyLook(theme.value, accent.value);
+  pattern.value = p.pattern ?? "";
+  example();
+  clipboard.checked = !!p.watchClipboard;
   kind.selectedIndex = Number(p.sound);
   video.value = p.video;
   quality.value = p.quality;
@@ -167,6 +182,10 @@ function populate(p: Settings) {
 function draft(): Settings {
   return {
     version: 2,
+    theme: theme.value,
+    accent: accent.value,
+    pattern: pattern.value.trim(),
+    watchClipboard: clipboard.checked,
     advanced: advanced.getAttribute("aria-pressed") === "true",
     sound: kind.selectedIndex === 1,
     video: video.value,
@@ -193,6 +212,7 @@ prefs.oncancel = (e) => {
   cancel();
 };
 prefs.onclose = () => {
+  applyLook(preferences.theme, preferences.accent);
   if (isTauri()) void invoke("clear_picked");
 };
 id("dismiss").onclick = id("abort").onclick = cancel;
@@ -214,6 +234,7 @@ export function initPreferences(notify: (message: string) => void) {
       "load_settings",
       { legacy },
     );
+    applyLook(preferences.theme, preferences.accent);
   })().catch((e) => notify("Falha ao carregar as preferências. " + String(e)));
   id("settings").onclick = async () => {
     await ready;
@@ -226,6 +247,11 @@ export function initPreferences(notify: (message: string) => void) {
     if (!limit.validity.valid) {
       page(2);
       limit.reportValidity();
+      return;
+    }
+    if (!pattern.validity.valid) {
+      page(1);
+      pattern.reportValidity();
       return;
     }
     const settings = draft();
@@ -255,3 +281,102 @@ export function initPreferences(notify: (message: string) => void) {
   };
   return ready;
 }
+
+import { totals, type Outcome } from "./features";
+import { size } from "./queue";
+const theme = id<HTMLSelectElement>("theme"),
+  accent = id<HTMLSelectElement>("accent"),
+  pattern = id<HTMLInputElement>("pattern"),
+  clipboard = id<HTMLInputElement>("watchClipboard");
+function applyLook(theme = "", accent = "") {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.accent = accent;
+}
+theme.onchange = accent.onchange = () => applyLook(theme.value, accent.value);
+id("resetLook").onclick = () => {
+  theme.value = accent.value = "";
+  applyLook();
+};
+const fields: Record<string, string> = {
+  titulo: "Horizonte",
+  posicao: "01",
+  artista: "Aurora",
+  album: "Amanhecer",
+};
+function example() {
+  const input = pattern.value.trim();
+  const text = input.replace(
+    /\{(titulo|posicao|artista|album)\}/g,
+    (_, key) => fields[key],
+  );
+  const invalid = input && (input === text || /[{}<>:"/\\|?*]/.test(text));
+  pattern.setCustomValidity(
+    invalid ? "Insira pelo menos um campo e use separadores válidos." : "",
+  );
+  id("namePreview").textContent = invalid
+    ? pattern.validationMessage
+    : input
+      ? [...text].slice(0, 100).join("") + ".mp4"
+      : "Horizonte [ID] [1080p].mp4";
+}
+pattern.oninput = example;
+id("nameDefault").onclick = () => {
+  pattern.value = "";
+  example();
+};
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "#tokens [data-field]",
+)) {
+  button.onclick = () => {
+    const prefix =
+      pattern.selectionStart &&
+      pattern.value[pattern.selectionStart - 1] === "}"
+        ? " - "
+        : "";
+    pattern.setRangeText(
+      prefix + "{" + button.dataset.field + "}",
+      pattern.selectionStart!,
+      pattern.selectionEnd!,
+      "end",
+    );
+    example();
+    pattern.focus();
+  };
+}
+const period = id<HTMLSelectElement>("period"),
+  confirmation = id<HTMLDialogElement>("confirmStats");
+let latest = 0;
+async function statistics(reset = false) {
+  const seq = ++latest;
+  const stats = id("stats");
+  try {
+    const items = isTauri()
+      ? await invoke<Outcome[]>("statistics", { reset })
+      : [];
+    if (seq !== latest) return;
+    const values = totals(items, Number(period.value));
+    stats.replaceChildren(
+      ...Object.entries({
+        "Volume salvo": size(values.bytes / 1e6),
+        Itens: values.items,
+        Concluídos: values.done,
+        Falhas: values.errors,
+      }).map(([title, value]) => {
+        const node = document.createElement("div"),
+          number = document.createElement("strong");
+        number.textContent = String(value);
+        node.append(title, number);
+        return node;
+      }),
+    );
+  } catch {
+    stats.textContent = "Não foi possível acessar as estatísticas.";
+  }
+}
+period.onchange = () => void statistics();
+id("resetStats").onclick = () => confirmation.showModal();
+id("keepStats").onclick = () => confirmation.close();
+id("eraseStats").onclick = () => {
+  confirmation.close();
+  void statistics(true);
+};
