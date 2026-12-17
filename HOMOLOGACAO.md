@@ -1,19 +1,26 @@
-# Homologação manual da v0.7.5 no Windows x64
+# Homologação manual da v0.8.0 no Windows x64
+
+## Novidades da v0.8.0
+
+- [ ] Extraia a versão portátil e confira o isolamento da instalação. Pause uma tarefa, feche, mova a pasta inteira e retome. Confira os caminhos em Data e Downloads.
+- [ ] Ative notificações em Geral. Verifique sucesso, falha, um resumo por lote, privacidade, opção desligada e permissão negada. Repita com o app instalado. Para os futuros portes, validar permissões e entrega no macOS e com o serviço de notificações do Linux.
+- [ ] Teste um item repetido, uma qualidade diferente e um lote misto. Cancele, depois pule repetidos e por fim salve cópias. Confira o arquivo original e o parcial. Repita após limpar concluídos.
+- [ ] Em Downloads, compare pasta única, playlist, artista e álbum. Use múltiplas playlists, caracteres especiais e uma faixa sem álbum. Confira Abrir pasta e Enviar à Lixeira com cópias de teste.
 
 Registre a versão do Windows, a escala de tela e o resultado de cada item. Use mídia autorizada. Para falhas, inclua passos, resultado esperado e observado, captura e mensagem de Detalhes. Oculte dados pessoais.
 
 ## Preparação durante a seleção e na fila
 
-- [ ] Atualize a v0.7.0 conforme a seção de instalação. Repita o álbum de referência em MP4 144p, sem limite de banda, com quatro simultâneos, usando uma pasta nova. Confira a transição rápida entre faixas e a ordem de início.
+- [ ] Atualize a v0.7.5 conforme a seção de instalação. Repita o álbum de referência em MP4 144p, sem limite de banda, com quatro simultâneos, usando uma pasta nova. Confira a transição rápida entre faixas e a ordem de início.
 - [ ] Em uma playlist de 50 itens, desmarque todos, marque alguns vídeos, altere a qualidade do último e aguarde alguns segundos. Nada deve aparecer na fila ou na pasta antes de confirmar. Teste voltar e cancelar. Repita com links colados e arquivo .txt.
 - [ ] Confirme a seleção durante uma consulta. Depois do primeiro progresso, abra Detalhes e confira a origem da análise. Uma consulta já disponível na seleção pode aparecer como “Seleção do lote”.
 - [ ] Abra o menu de um vídeo distante e feche sem priorizá-lo. Confira se os quatro downloads atuais continuam. Aguarde o estado “Preparado”, priorize o vídeo e procure “Análise pronta antes da prioridade”. O último da fila não é automaticamente escolhido só por ser o último.
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.7.5
+## Prioridade e tempo de início na v0.8.0
 
-- [ ] Antes de atualizar a v0.7.0, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
+- [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.
 - [ ] **Cenário A.** Priorize um vídeo distante com o estado “Na fila”. Cronometre do clique ao primeiro progresso. Durante “Consultando YouTube”, verifique se os quatro continuam. Quando ficar pronto, confira a troca de uma vaga e a preservação dos parciais.
 - [ ] **Cenário B.** Repita com outro vídeo marcado “Preparado”. Compare os tempos. Priorize também um que já está em consulta. Confira se o app continua respondendo ao trocar a prioridade.
@@ -52,8 +59,8 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 
 ## Instalação e regressão
 
-- [ ] Na v0.7.0, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
-- [ ] Confira o SHA-256, instale a candidata por cima da v0.7.0 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
+- [ ] Na v0.7.5, anote pasta, formato, qualidade e limite. Deixe um item concluído e pause outro com progresso. Feche o app.
+- [ ] Confira o SHA-256, instale a candidata por cima da v0.7.5 sem apagar os dados, marque o atalho e abra pelo instalador. Verifique se Concluir responde.
 - [ ] Confira as preferências importadas, o histórico e o item pausado. Retome e verifique o arquivo. A retomada parcial depende do servidor.
 - [ ] Em Configurações, alterne entre as cinco categorias. Teste Escape, continuar editando, cancelar, restaurar e salvar. Reabra o app para conferir a persistência.
 - [ ] Selecione duas pastas e limite global de 1 Mbps. Confira os destinos de áudio e vídeo. Altere a pasta de uma única tarefa e confira se a próxima mantém o padrão.

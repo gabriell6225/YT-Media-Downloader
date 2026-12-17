@@ -1,8 +1,12 @@
-# YT-Media-Downloader 0.7.5
+# YT-Media-Downloader 0.8.0
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Desempenho na v0.7.5
+## Organização e notificações
+
+Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização por playlist, artista ou álbum, opções de duplicatas e notificações opcionais pelo plugin oficial do Tauri 2. No instalador, a pasta de dados da versão anterior é preservada.
+
+## Desempenho na v0.8.0
 
 - Ao revisar uma playlist, links colados ou um arquivo de texto, o aplicativo pode consultar no YouTube os formatos de até seis itens marcados por vez. Preserva os dois primeiros e dá preferência a escolhas individuais de qualidade, formato e itens remarcados. Voltar ou cancelar retira os pedidos da revisão. A consulta que a fila ainda precisar pode continuar. A mídia só começa a ser transferida após confirmação.
 - Na fila, abrir Detalhes ou o menu, ou manter o ponteiro sobre um cartão por 1,4 s, pode antecipar a análise de um item distante. A fila usa até dois candidatos extras e preserva os próximos da sequência. Se o tempo restante estimado chegar a 15 segundos, protege a próxima rodada de transferências. Os sinais ficam na memória por até 90 segundos e não alteram a ordem dos downloads. O modo incógnito fica fora dessa preparação.

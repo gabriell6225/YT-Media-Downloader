@@ -132,7 +132,13 @@ impl Queue {
                 .list()
                 .into_iter()
                 .find(|m| m.id == id)
-                .map(|m| m.destination)
+                .map(|m| {
+                    m.file
+                        .as_ref()
+                        .and_then(|p| Path::new(p).parent())
+                        .map(Path::to_path_buf)
+                        .unwrap_or(m.destination)
+                })
                 .ok_or("Download ausente".into()),
         }
     }
@@ -149,7 +155,12 @@ impl Queue {
             if !p.exists() {
                 continue;
             }
-            if p.parent() != Some(media.destination.as_path())
+            let parent = p.parent().ok_or("Arquivo sem pasta.")?;
+            if (parent != media.destination
+                && (parent.parent() != Some(media.destination.as_path())
+                    || !parent
+                        .symlink_metadata()
+                        .is_ok_and(|m| !library::linked(&m))))
                 || !p.is_file()
                 || p.is_symlink()
                 || !matches!(
@@ -184,5 +195,53 @@ impl Queue {
             self.control(Some(id), Action::Remove)?;
         }
         Ok(())
+    }
+}
+
+// Portable state is kept next to the executable. Rebase only paths inside the moved tree.
+impl Queue {
+    pub fn portable(tools: PathBuf, root: &Path) -> std::io::Result<Self> {
+        let dir = root.join("Data");
+        let default = root.join("Downloads");
+        fs::create_dir_all(&default)?;
+        let q = Self::restore(tools, default, dir.clone())?;
+        let marker = dir.join("location.json");
+        if marker.exists() {
+            let previous: PathBuf = serde_json::from_slice(&fs::read(&marker)?)?;
+            if previous != root && previous.is_absolute() && previous.parent().is_some() {
+                let rebase = |path: &mut PathBuf| {
+                    if let Ok(rel) = path.strip_prefix(&previous) {
+                        if rel
+                            .components()
+                            .all(|c| matches!(c, std::path::Component::Normal(_)))
+                        {
+                            *path = root.join(rel)
+                        }
+                    }
+                };
+                let mut prefs = q.settings.lock().unwrap();
+                rebase(&mut prefs.folder);
+                if let Some(folder) = &mut prefs.audio_folder {
+                    rebase(folder)
+                }
+                write(
+                    &dir.join("settings.json"),
+                    &serde_json::to_vec_pretty(&*prefs)?,
+                )?;
+                let mut tasks = q.tasks.lock().unwrap();
+                for t in tasks.iter_mut() {
+                    rebase(&mut t.work);
+                    rebase(&mut t.media.destination);
+                    for f in t.media.files.iter_mut().chain(t.media.file.iter_mut()) {
+                        let mut path = PathBuf::from(&*f);
+                        rebase(&mut path);
+                        *f = path.to_string_lossy().into_owned();
+                    }
+                }
+                q.save(&tasks).map_err(std::io::Error::other)?;
+            }
+        }
+        write(&marker, &serde_json::to_vec(root)?)?;
+        Ok(q)
     }
 }

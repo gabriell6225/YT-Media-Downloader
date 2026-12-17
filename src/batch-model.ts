@@ -5,7 +5,11 @@ export type Entry = {
   seconds: number | null;
   available: boolean;
 };
-export type Candidate = Entry & { music: boolean; url: string };
+export type Candidate = Entry & {
+  playlist?: string;
+  music: boolean;
+  url: string;
+};
 export type Item = Candidate & {
   checked: boolean;
   format: string;
@@ -106,6 +110,7 @@ export function requests(items: Item[], privateMode: boolean) {
         private: privateMode,
       },
       title: row.title || row.id,
+      playlist: row.playlist ?? "",
     }));
 }
 

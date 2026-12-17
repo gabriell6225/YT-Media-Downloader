@@ -1,9 +1,11 @@
 mod bandwidth;
 mod prepare;
 pub use prepare::{Candidate, Interest};
+mod library;
 mod settings;
 mod storage;
 use crate::media::{Media, Request, Status};
+pub use library::{Conflict, Group};
 use serde::Deserialize;
 pub use settings::Settings;
 use std::{
@@ -54,6 +56,17 @@ struct Task {
 pub struct BatchItem {
     request: Request,
     title: String,
+    #[serde(default)]
+    playlist: String,
+}
+impl BatchItem {
+    pub fn single(request: Request) -> Self {
+        Self {
+            request,
+            title: String::new(),
+            playlist: String::new(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -124,27 +137,26 @@ impl Queue {
         media.sort_by_key(|m| !m.priority);
         media
     }
+    #[cfg(test)]
     pub fn add(&self, request: Request) -> Result<u64, String> {
-        let folder = self.settings.lock().unwrap().destination(request.audio());
-        self.add_in(request, folder)
+        Ok(self.add_batch(vec![BatchItem::single(request)], false)?[0])
     }
-    pub fn add_in(&self, request: Request, folder: PathBuf) -> Result<u64, String> {
-        let item = BatchItem {
-            request,
-            title: String::new(),
-        };
-        Ok(self.enqueue(vec![item], Some(folder))?[0])
-    }
+    #[cfg(test)]
     pub fn add_batch(&self, items: Vec<BatchItem>, use_picked: bool) -> Result<Vec<u64>, String> {
+        self.submit(items, use_picked, Conflict::Ask)
+    }
+    pub fn submit(
+        &self,
+        items: Vec<BatchItem>,
+        use_picked: bool,
+        policy: Conflict,
+    ) -> Result<Vec<u64>, String> {
         let folder = if use_picked {
             let picked = self.picked.lock().unwrap();
             Some(picked.last().cloned().ok_or("Escolha uma pasta.")?)
         } else {
             None
         };
-        self.enqueue(items, folder)
-    }
-    fn enqueue(&self, items: Vec<BatchItem>, folder: Option<PathBuf>) -> Result<Vec<u64>, String> {
         if items.is_empty() || items.len() > 300 {
             return Err("Selecione entre 1 e 300 itens.".into());
         }
@@ -154,6 +166,32 @@ impl Queue {
             return Err("Aplicativo encerrando.".into());
         }
         let mut tasks = self.tasks.lock().unwrap().clone();
+        let mut index = library::Index::default();
+        let mut accepted = vec![];
+        let mut duplicates = vec![];
+        for (i, mut item) in items.into_iter().enumerate() {
+            item.request = item.request.validate()?;
+            let dest = folder
+                .clone()
+                .unwrap_or_else(|| settings.destination(item.request.audio()));
+            if !matches!(policy, Conflict::Copy)
+                && (index.conflict(&item.request, &dest, &tasks, settings.organization)
+                    || accepted
+                        .iter()
+                        .any(|prior: &BatchItem| prior.request == item.request))
+            {
+                duplicates.push((i + 1).to_string());
+                continue;
+            }
+            accepted.push(item)
+        }
+        if !duplicates.is_empty() && matches!(policy, Conflict::Ask) {
+            return Err(format!("DUPLICATE|{}", duplicates.join(",")));
+        }
+        let items = accepted;
+        if items.is_empty() {
+            return Ok(vec![]);
+        }
         if tasks.len() + items.len() > 300 {
             let free = 300_usize.saturating_sub(tasks.len());
             return Err(format!("A fila tem {free} vagas. Selecione menos itens."));
@@ -171,6 +209,12 @@ impl Queue {
             ids.push(id);
             Ok::<(), String>(())
         });
+        if let Some(&first) = ids.first() {
+            for t in &mut tasks[before..] {
+                t.media.batch_id = first;
+                t.media.organization = settings.organization;
+            }
+        }
         if let Err(e) = result.and_then(|_| self.save(&tasks)) {
             for task in tasks.drain(before..) {
                 let _ = fs::remove_dir(task.work);
@@ -222,22 +266,10 @@ impl Queue {
             .unwrap_or_default()
             .as_nanos();
         let work = folder.join(format!(".yt-media-{stamp}-{id}"));
-        if tasks.iter().any(|t| {
-            !t.removed
-                && t.media.destination == folder
-                && t.media.request.url == request.url
-                && t.media.request.format == request.format
-                && t.media.request.quality == request.quality
-                && t.media.request.selection == request.selection
-                && t.media.state != Status::Done
-        }) {
-            return Err(
-                "Este download já está na lista. Retome ou remova o item existente.".into(),
-            );
-        }
         fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
         let mut media = Media::new(id, request);
         media.destination = folder;
+        media.playlist = item.playlist.chars().take(300).collect();
         media.metadata = metadata && media.request.format != "Original";
         if !item.title.is_empty() {
             media.title = item.title.chars().take(300).collect();
@@ -709,7 +741,11 @@ impl Queue {
         let tasks = self.tasks.clone();
         let id = m.id;
         let trace = relay.trace.clone();
+        let organization = m.organization;
+        let playlist = m.playlist.clone();
         let output = thread::spawn(move || {
+            let mut completed = None;
+            let mut group = None;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let line = match line.strip_prefix("YTM|") {
                     Some(event) => event,
@@ -717,11 +753,17 @@ impl Queue {
                     _ => continue,
                 };
                 let received = Instant::now();
-                if line.starts_with('M') {
-                    trace.formats(received)
+                if let Some(json) = line.strip_prefix('M') {
+                    trace.formats(received);
+                    if let Ok(data) = serde_json::from_str(json) {
+                        group = library::group_name(organization, &playlist, &data);
+                    }
                 }
                 // The destination may be a slow disk. Stat the file before locking the queue.
-                let file = Media::completed_file(line);
+                if line.starts_with('F') {
+                    completed = Media::completed_file(line);
+                    continue;
+                }
                 if let Some(t) = tasks.lock().unwrap().iter_mut().find(|t| t.media.id == id) {
                     if t.media.state == Status::Active
                         && !t.removed
@@ -729,11 +771,7 @@ impl Queue {
                             .as_ref()
                             .is_some_and(|flag| !flag.load(Ordering::Acquire))
                     {
-                        if let Some((path, bytes)) = file {
-                            t.media.finish_file(path, bytes)
-                        } else {
-                            t.media.update(line)
-                        }
+                        t.media.update(line);
                         if let Some(timing) = &mut t.media.timing {
                             if line.starts_with('M') && timing.metadata_ms.is_none() {
                                 timing.metadata_ms =
@@ -754,6 +792,7 @@ impl Queue {
                     }
                 }
             }
+            (completed, group)
         });
         let result = loop {
             if cancel.load(Ordering::Acquire) {
@@ -775,10 +814,32 @@ impl Queue {
         // A descendant holding a pipe must not keep the worker blocked.
         #[cfg(windows)]
         drop(job);
-        let _ = output.join();
+        let (completed, group) = output.join().map_err(|_| "Falha ao ler a saída.")?;
         let err = errors.join().unwrap_or_default();
         let status = result.map_err(|e| e.to_string())?;
         if status.success() {
+            if let Some((path, bytes)) = completed {
+                if cancel.load(Ordering::Acquire) {
+                    return Err("Cancelado.".into());
+                }
+                let target = library::publish(
+                    &m.destination,
+                    work,
+                    std::path::Path::new(&path),
+                    group.as_deref(),
+                )
+                .map_err(|e| format!("Não foi possível salvar a mídia. {e}"))?;
+                if let Some(t) = self
+                    .tasks
+                    .lock()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|t| t.media.id == id)
+                {
+                    t.media
+                        .finish_file(target.to_string_lossy().into_owned(), bytes);
+                }
+            }
             Ok(())
         } else if err.is_empty() {
             Err(format!("yt-dlp terminou com {status}"))

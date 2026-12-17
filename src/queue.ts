@@ -1,6 +1,7 @@
 export type State = "active" | "paused" | "done" | "error";
 export interface Media {
   selection?: { video: string | null; audio: string | null };
+  batch_id?: number;
   id: number;
   private: boolean;
   priority: boolean;

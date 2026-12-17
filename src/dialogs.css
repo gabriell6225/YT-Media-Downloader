@@ -393,3 +393,28 @@ header #settings {
 #tools #pauseAll {
   margin-right: 0;
 }
+#duplicates {
+  width: min(500px, 94vw);
+}
+#duplicates p {
+  line-height: 1.55;
+  color: #c2bfd0;
+  margin: 16px 0;
+  font-size: 14px;
+}
+#duplicates .actions {
+  padding: 16px 0 0;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+#duplicates button {
+  padding: 0 12px;
+  min-height: 38px;
+  border-radius: 9px;
+}
+#duplicates button:not(.primary):hover {
+  background: #30303c;
+}
+#duplicates button:first-child {
+  margin-right: auto;
+}

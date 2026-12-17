@@ -63,3 +63,26 @@ test("prediction and transport metrics distinguish site wait from network timing
   assert.doesNotMatch(report, /secret/);
   assert.equal(diagnostics({ ...m, private: true, timing }), "");
 });
+
+import { alertTracker } from "../src/alerts.ts";
+test("um aviso por lote, sem repetir o histórico ou expor incógnitos", () => {
+  const track = alertTracker();
+  const row = (id, state, priv = false) => ({
+    id,
+    batch_id: 7,
+    state,
+    private: priv,
+    title: "oculto",
+  });
+  assert.deepEqual(track([row(1, "done")]), []);
+  assert.deepEqual(track([row(2, "done", true)]), []);
+  assert.deepEqual(track([row(3, "active"), row(4, "error")]), []);
+  const end = [row(3, "done"), row(4, "error"), row(5, "done", true)];
+  assert.deepEqual(track(end), [
+    "Lote finalizado · 1 concluído(s) · 1 falha(s)",
+  ]);
+  assert.deepEqual(track(end), []);
+  assert.deepEqual(track([{ ...row(6, "done"), batch_id: 8 }]), [
+    "Download concluído.",
+  ]);
+});

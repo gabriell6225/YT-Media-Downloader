@@ -228,7 +228,9 @@
       <div id="description"></div>
       <div id="performance" hidden>
         <pre id="measurements"></pre>
-        <button id="copyTiming" type="button" class="primary">Copiar diagnóstico sem dados pessoais</button>
+        <button id="copyTiming" type="button" class="primary">
+          Copiar diagnóstico sem dados pessoais
+        </button>
       </div>
     </dialog>
 
@@ -272,6 +274,14 @@
               </button>
             </div>
             <div class="card">
+              <h4>Notificações</h4>
+              <label class="check"
+                ><input id="notifications" type="checkbox" />Avisar ao concluir
+                ou falhar</label
+              >
+              <p>Um aviso por lote. Downloads incógnitos ficam em silêncio.</p>
+            </div>
+            <div class="card">
               <h4>Novo download</h4>
               <label
                 >Tipo preferido<select id="prefType">
@@ -304,6 +314,21 @@
               <button class="path" id="audioFolder">
                 <i data-icon="FolderOpen"></i><span></span>Alterar
               </button>
+            </div>
+            <div class="card">
+              <h4>Organização</h4>
+              <label
+                >Subpastas automáticas<select id="organization">
+                  <option value="flat">Pasta única</option>
+                  <option value="playlist">Por playlist</option>
+                  <option value="artist">Por artista ou canal</option>
+                  <option value="album">Por álbum</option>
+                </select></label
+              >
+              <p>
+                Faixas sem álbum vão para “Sem álbum”. No modo por playlist,
+                links avulsos ficam na pasta escolhida.
+              </p>
             </div>
             <div class="card">
               <h4>Metadados</h4>
@@ -416,7 +441,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.7.5 · Candidata</h4>
+              <h4>Versão 0.8.0 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.
@@ -433,6 +458,17 @@
         ><button id="abort">Cancelar</button
         ><button id="save" class="primary">Salvar preferências</button>
       </div>
+    </dialog>
+    <dialog id="duplicates" aria-labelledby="duplicateTitle">
+      <form method="dialog">
+        <h2 id="duplicateTitle">Download repetido</h2>
+        <p></p>
+        <div class="actions">
+          <button value="cancel" autofocus>Cancelar</button>
+          <button id="skipDuplicates" value="skip">Pular repetidos</button>
+          <button class="primary" value="copy">Salvar cópia</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="discard">
       <h2>Descartar alterações?</h2>

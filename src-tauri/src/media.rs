@@ -120,6 +120,12 @@ impl Request {
             .ok()
             .filter(|h| (1..=16384).contains(h) && self.quality == format!("{h}p"))
     }
+    pub fn label(&self) -> String {
+        match &self.selection {
+            Some(s) => format!("{} {} {}", self.quality, self.format, s.selector()),
+            None => self.quality.clone(),
+        }
+    }
     pub fn command(
         &self,
         tools: &Path,
@@ -131,19 +137,18 @@ impl Request {
     ) -> Command {
         let mut cmd = Command::new(tools.join("yt-dlp.exe"));
         let exact = self.selection.as_ref().map(|s| s.selector());
-        let label = match &exact {
-            Some(ids) => format!("{} {} {}", self.quality, self.format, ids),
-            None => self.quality.clone(),
-        };
+        let label = self.label();
+        #[cfg(not(test))]
+        let _ = folder;
         cmd.current_dir(tools)
             .env("DENO_NO_UPDATE_CHECK","1")
             .args(["--ignore-config","--no-plugin-dirs","--no-simulate","--newline","--no-color","--encoding","utf-8",
                 "--continue","--no-overwrites","--windows-filenames","--no-js-runtimes","--js-runtimes"])
             .arg(format!("deno:{}",tools.join("deno.exe").display()))
             .arg("--ffmpeg-location").arg(tools)
-            .arg("-P").arg(folder).arg("-P").arg(format!("temp:{}",work.display()))
+            .arg("-P").arg(work).arg("-P").arg(format!("temp:{}",work.display()))
             .arg("-o").arg(format!("%(title).100s [%(id)s] [{label}].%(ext)s"))
-            .args(["--print","before_dl:YTM|M%(.{title,channel,uploader,id,duration_string,playlist_index,playlist_count})j",
+            .args(["--print","before_dl:YTM|M%(.{title,channel,uploader,artist,album,id,duration_string,playlist_index,playlist_count})j",
                    "--print","post_process:YTM|P%(id)j","--print","after_move:YTM|F%(filepath)j",
                    "--progress","--progress-delta","0.4","--progress-template",
                    "download:YTM|D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
@@ -290,6 +295,12 @@ pub struct Timing {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Media {
+    #[serde(default)]
+    pub batch_id: u64,
+    #[serde(default)]
+    pub organization: crate::engine::Group,
+    #[serde(default)]
+    pub playlist: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
     #[serde(default)]
@@ -332,6 +343,9 @@ impl Media {
         };
         Self {
             id,
+            batch_id: id,
+            organization: Default::default(),
+            playlist: String::new(),
             request,
             title: title.into(),
             channel: "YouTube".into(),

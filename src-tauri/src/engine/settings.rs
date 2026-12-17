@@ -17,8 +17,12 @@ pub struct Settings {
     pub(super) parallel: usize,
     #[serde(default)]
     pub(super) metadata: bool,
+    #[serde(default)]
+    notifications: bool,
+    #[serde(default)]
+    pub(super) organization: Group,
     pub(super) folder: PathBuf,
-    audio_folder: Option<PathBuf>,
+    pub(super) audio_folder: Option<PathBuf>,
 }
 fn parallel_default() -> usize {
     2
@@ -43,6 +47,8 @@ impl Settings {
             bandwidth: 0,
             parallel: 2,
             metadata: false,
+            notifications: false,
+            organization: Group::Flat,
             folder,
             audio_folder: None,
         }
