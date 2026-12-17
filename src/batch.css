@@ -1,12 +1,12 @@
 #bulk {
   height: 52px;
   padding: 0 16px;
-  border: 1px solid #51456b;
-  background: #2c2541;
-  color: #d0bdff;
+  border: 1px solid var(--line,#51456b);
+  background: var(--wash,#2c2541);
+  color: var(--tint,#d0bdff);
   border-radius: 12px;
 }
-#bulk:hover { background: #3b2f5c; }
+#bulk:hover { background: var(--wash,#3b2f5c); }
 #batch {
   width: min(620px, 95vw);
   padding: 0;
@@ -31,7 +31,7 @@
   height: clamp(120px, 29vh, 245px);
   margin: 10px 0;
   padding: 14px;
-  background: #13131c;
+  background: var(--well,#13131c);
   color: white;
   border: 1px solid #40404e;
   border-radius: 9px;
@@ -51,33 +51,33 @@
 #batchName { font-size: 16px; letter-spacing: -.3px; }
 #batchNotice { max-height: 54px; overflow: auto; }
 #fileOpen, #applyGroup, #batchFolder {
-  border: 1px solid #4a415f;
-  color: #d0bcff;
-  background: #2b253e;
+  border: 1px solid var(--line,#4a415f);
+  color: var(--tint,#d0bcff);
+  background: var(--wash,#2b253e);
   font-size: 13px;
   height: 38px;
   padding-inline: 14px;
 }
-#batch .batchLine button:hover { background: #3b2f5c; }
+#batch .batchLine button:hover { background: var(--wash,#3b2f5c); }
 #batchPresets, #batchDest { align-items: end; margin-top: 14px; }
 #batchPresets label, .batchItem label, .batchItem label span, #batchFolder { flex: 1; min-width: 0; }
-#batchTools { padding: 14px 0 10px; font-size: 12px; color: #c9b7f9; }
+#batchTools { padding: 14px 0 10px; font-size: 12px; color: var(--tint,#c9b7f9); }
 #batchTools small { margin-left: auto; text-align: right; }
-#batch input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: #9463ff; flex: none; }
+#batch input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--tint,#9463ff); flex: none; }
 #batchRows {
   max-height: clamp(150px, 100vh - 510px, 390px);
   overflow: auto;
   scrollbar-width: thin;
   border-radius: 11px;
   border: 1px solid #393847;
-  background: #17171f;
+  background: var(--well,#17171f);
 }
 .batchItem { padding: 10px 12px; }
 .batchItem + .batchItem { border-top: 1px solid #32313e; }
-.batchItem:has(:checked) { background: #252231; }
-.batchItem:hover { background: #302b40; }
+.batchItem:has(:checked) { background: var(--wash,#252231); }
+.batchItem:hover { background: var(--wash,#302b40); }
 .batchItem label, #batchTools label { cursor: pointer; }
-.batchItem img { width: 86px; aspect-ratio: 16/9; border-radius: 6px; background: #342b4e; object-fit: cover; }
+.batchItem img { width: 86px; aspect-ratio: 16/9; border-radius: 6px; background: var(--wash,#342b4e); object-fit: cover; }
 .batchItem strong, .batchItem small, #batchFolder span {
   display: block;
   overflow: hidden;
@@ -95,9 +95,9 @@
 #batchFolder svg { flex: none; }
 #batchDest label { width: 165px; }
 #batchPages { justify-content: center; margin-top: 5px; }
-#batchMessage { margin: 0 22px 12px; overflow-wrap: anywhere; color: #cdbbff; }
+#batchMessage { margin: 0 22px 12px; overflow-wrap: anywhere; color: var(--tint,#cdbbff); }
 #batchMessage.warning { color: #ffadbe; }
-#batch .actions { position: sticky; bottom: 0; background: #1d1d27; }
+#batch .actions { position: sticky; bottom: 0; background: var(--panel,#1d1d27); }
 #backToLinks { margin-right: auto; }
 @media(max-width: 850px) {
   #batch .batchItem select { width: 114px; }

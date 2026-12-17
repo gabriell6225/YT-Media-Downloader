@@ -21,9 +21,12 @@ pub enum Group {
 }
 
 fn component(value: &str) -> String {
+    safe_name(value, 60)
+}
+fn safe_name(value: &str, max: usize) -> String {
     let name: String = value
         .chars()
-        .take(60)
+        .take(max)
         .map(|c| {
             if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
                 '_'
@@ -173,7 +176,13 @@ impl Index {
 }
 
 // Publish only a finished file. A competing writer can never replace a previous download.
-pub fn publish(root: &Path, work: &Path, file: &Path, group: Option<&str>) -> io::Result<PathBuf> {
+pub fn publish(
+    root: &Path,
+    work: &Path,
+    file: &Path,
+    group: Option<&str>,
+    custom: Option<&str>,
+) -> io::Result<PathBuf> {
     if file.parent() != Some(work) || !file.is_file() || linked(&file.symlink_metadata()?) {
         return Err(io::Error::other("Saída inesperada do yt-dlp."));
     }
@@ -181,7 +190,8 @@ pub fn publish(root: &Path, work: &Path, file: &Path, group: Option<&str>) -> io
         Some(name) => child(root, name)?,
         None => root.into(),
     };
-    let stem = file.file_stem().unwrap().to_string_lossy();
+    let original = file.file_stem().unwrap().to_string_lossy();
+    let stem = custom.unwrap_or(&original);
     let ext = file
         .extension()
         .ok_or(io::Error::other("Arquivo sem extensão."))?
@@ -216,4 +226,45 @@ pub fn publish(root: &Path, work: &Path, file: &Path, group: Option<&str>) -> io
         }
     }
     Err(io::Error::other("Muitas cópias com o mesmo nome."))
+}
+
+const FIELDS: [&str; 4] = ["{titulo}", "{artista}", "{album}", "{posicao}"];
+pub(super) fn valid_pattern(pattern: &str) -> bool {
+    if pattern.is_empty() {
+        return true;
+    }
+    let rest = FIELDS
+        .iter()
+        .fold(pattern.to_owned(), |s, f| s.replace(f, ""));
+    pattern.len() <= 512
+        && pattern != rest
+        && !rest
+            .chars()
+            .any(|c| c.is_control() || r#"{}<>:"/\|?*"#.contains(c))
+}
+pub(super) fn filename(pattern: &str, position: usize, data: &serde_json::Value) -> Option<String> {
+    if pattern.is_empty() || !valid_pattern(pattern) {
+        return None;
+    }
+    let field = |k: &str| data[k].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let number = format!("{position:02}");
+    let values = [
+        field("title").unwrap_or("Sem título"),
+        field("artist")
+            .or_else(|| field("channel"))
+            .or_else(|| field("uploader"))
+            .unwrap_or("Artista desconhecido"),
+        field("album").unwrap_or("Sem álbum"),
+        &number,
+    ];
+    let mut out = String::new();
+    let mut rest = pattern;
+    while let Some((literal, key)) = rest.split_once('{') {
+        out.push_str(literal);
+        let (key, suffix) = key.split_once('}')?;
+        out.push_str(values[FIELDS.iter().position(|f| &f[1..f.len() - 1] == key)?]);
+        rest = suffix;
+    }
+    out.push_str(rest);
+    Some(safe_name(&out, 100))
 }

@@ -1,12 +1,20 @@
-# YT-Media-Downloader 0.8.0
+# YT-Media-Downloader 0.9.0
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
+
+## Novidades da v0.9.0
+
+- **Downloads** permite montar nomes como `{posicao} - {artista} - {titulo}` e incluir `{album}`. O padrão vazio conserva o nome com ID e qualidade. O nome final é aplicado após a conversão, respeitando a extensão. Cópias recebem um número. Se você limpar a fila, a detecção por ID no disco depende do nome padrão.
+- **Legendas** oferece até oito idiomas por vídeo em SRT ou VTT, com uma origem por idioma. A prévia lista as faixas disponíveis. Em lote, use códigos exatos como `pt-BR` e `en`. A ausência de legendas gera aviso e preserva a mídia.
+- **Geral** permite ativar sugestões para links copiados. O plugin oficial Clipboard Manager do Tauri 2 lê texto apenas quando solicitado ou enquanto a opção está ligada fora do incógnito. A sugestão exige revisão e confirmação. Os últimos 100 links normalizados ficam só na memória durante o monitoramento.
+- **Aparência** oferece três temas escuros e quatro destaques, com prévia e restauração.
+- **Estatísticas** conta resultados a partir desta versão pelo horário local. O arquivo local `statistics.json` guarda uma chave numérica por tarefa, horário, resultado e volume final em bytes. Não inclui links, títulos, caminhos nem downloads incógnitos. Zerar afeta todos os períodos.
 
 ## Organização e notificações
 
 Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização por playlist, artista ou álbum, opções de duplicatas e notificações opcionais pelo plugin oficial do Tauri 2. No instalador, a pasta de dados da versão anterior é preservada.
 
-## Desempenho na v0.8.0
+## Desempenho na v0.9.0
 
 - Ao revisar uma playlist, links colados ou um arquivo de texto, o aplicativo pode consultar no YouTube os formatos de até seis itens marcados por vez. Preserva os dois primeiros e dá preferência a escolhas individuais de qualidade, formato e itens remarcados. Voltar ou cancelar retira os pedidos da revisão. A consulta que a fila ainda precisar pode continuar. A mídia só começa a ser transferida após confirmação.
 - Na fila, abrir Detalhes ou o menu, ou manter o ponteiro sobre um cartão por 1,4 s, pode antecipar a análise de um item distante. A fila usa até dois candidatos extras e preserva os próximos da sequência. Se o tempo restante estimado chegar a 15 segundos, protege a próxima rodada de transferências. Os sinais ficam na memória por até 90 segundos e não alteram a ordem dos downloads. O modo incógnito fica fora dessa preparação.

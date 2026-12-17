@@ -1,4 +1,4 @@
-YT-Media-Downloader 0.8.0
+YT-Media-Downloader 0.9.0
 The following independent applications are distributed without changes.
 
 yt-dlp 2026.12.06 Windows x64

@@ -1,6 +1,14 @@
-# Homologação manual da v0.8.0 no Windows x64
+# Homologação manual da v0.9.0 no Windows x64
 
-## Novidades da v0.8.0
+## Novidades da v0.9.0
+
+- [ ] Em Downloads, monte um padrão com posição, artista, título e álbum. Confira o exemplo, uma posição desmarcada, a extensão, uma cópia e a retomada após reiniciar.
+- [ ] Compare legendas manuais e automáticas na prévia. Faça um teste em SRT e outro em VTT. Peça um código inexistente em lote e confira o aviso e o vídeo.
+- [ ] Ligue as sugestões em Geral. Copie um link, ignore, repita e teste no incógnito. Confirme que a fila só muda depois de revisar e confirmar.
+- [ ] Em Aparência, teste as cores com Tab e confira os estados da fila. Descarte, salve, reabra e restaure o visual.
+- [ ] Em Estatísticas, confira períodos, falhas, novas tentativas e exclusão de itens incógnitos. Zere os totais e confira que os arquivos e a fila continuam presentes.
+
+## Regressão da v0.8.0
 
 - [ ] Extraia a versão portátil e confira o isolamento da instalação. Pause uma tarefa, feche, mova a pasta inteira e retome. Confira os caminhos em Data e Downloads.
 - [ ] Ative notificações em Geral. Verifique sucesso, falha, um resumo por lote, privacidade, opção desligada e permissão negada. Repita com o app instalado. Para os futuros portes, validar permissões e entrega no macOS e com o serviço de notificações do Linux.
@@ -18,7 +26,7 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.8.0
+## Prioridade e tempo de início na v0.9.0
 
 - [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.

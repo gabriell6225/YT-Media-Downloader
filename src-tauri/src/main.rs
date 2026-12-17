@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod batch;
+mod captions;
 mod engine;
 #[cfg(windows)]
 mod job;
@@ -49,6 +50,13 @@ mod ipc {
     #[tauri::command]
     async fn save_settings(settings: Settings, queue: State<'_, Queue>) -> Result<(), String> {
         blocking(queue, move |q| q.save_settings(settings)).await
+    }
+    #[tauri::command]
+    async fn statistics(
+        reset: bool,
+        queue: State<'_, Queue>,
+    ) -> Result<Vec<crate::engine::Outcome>, String> {
+        blocking(queue, move |q| q.statistics(reset)).await
     }
     #[tauri::command]
     fn clear_picked(queue: State<'_, Queue>) {
@@ -206,6 +214,7 @@ mod ipc {
                 }
             }))
             .plugin(tauri_plugin_opener::init())
+            .plugin(tauri_plugin_clipboard_manager::init())
             .plugin(tauri_plugin_notification::init())
             .setup(move |app| {
                 let dir = app.path().resource_dir()?.join("tools");
@@ -234,6 +243,7 @@ mod ipc {
                 clear_picked,
                 choose_folder,
                 save_settings,
+                statistics,
                 open_folder,
                 recycle_download
             ])

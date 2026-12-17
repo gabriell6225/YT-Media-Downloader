@@ -1,6 +1,6 @@
 [package]
 name = "yt-media-downloader"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 
 [build-dependencies]
@@ -15,6 +15,7 @@ url = "2"
 tauri = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-clipboard-manager = "2"
 rfd = "0.15"
 trash = "5"
 tauri-plugin-single-instance = "2"

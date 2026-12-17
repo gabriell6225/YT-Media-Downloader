@@ -1,5 +1,8 @@
 import "@fontsource-variable/inter";
 import "./style.css";
+import { watch } from "./clipboard";
+import { languages, showCaptions, captions, type Language } from "./captions";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { diagnostics } from "./diagnostics";
 import { queueView } from "./windowed";
 import "./dialogs.css";
@@ -16,6 +19,8 @@ import { setupTracks, height, type Track } from "./advanced";
 import {
   createElement,
   Settings,
+  Palette,
+  ChartColumn,
   Minus,
   Square,
   X,
@@ -60,6 +65,8 @@ const icons = {
   Music2,
   Download,
   Settings,
+  Palette,
+  ChartColumn,
   Minus,
   Square,
   X,
@@ -121,13 +128,22 @@ let incognito = false;
 const privateMode = $("#privateMode");
 privateMode.onclick = () => {
   incognito = !incognito;
+  watchLinks();
   privateMode.setAttribute("aria-pressed", String(incognito));
   privateMode.title = (incognito ? "Desativar" : "Ativar") + " modo incógnito";
   $("#privateMode span").hidden = $("#privateNote").hidden = !incognito;
   if (!incognito) notify("Novos downloads voltarão ao histórico.");
 };
+function watchLinks() {
+  watch(isTauri() && preferences.watchClipboard && !incognito, (link) => {
+    url.value = link;
+    void showOptions();
+  });
+}
 const ready = initPreferences(notify);
+void ready.then(watchLinks);
 document.addEventListener("preferencesChanged", () => {
+  watchLinks();
   render();
   void sync();
 });
@@ -162,7 +178,7 @@ function metrics(m: Media) {
   if (m.state === "error")
     return `<div class="metrics failed"><b>Falha</b><span>${escapeText(m.error || "Verifique os detalhes.")}</span></div>`;
   if (m.state === "done")
-    return `<div class="metrics"><b>${icon(CircleCheck)}Concluído</b><span class="dot"></span>${m.completed > 1 ? m.completed + " arquivos" : size(m.mb)}</div>`;
+    return `<div class="metrics"><b>${icon(CircleCheck)}Concluído</b><span class="dot"></span>${m.completed > 1 ? m.completed + " arquivos" : size(m.mb)}${m.caption_warning ? '<span class="warning">' + escapeText(m.caption_warning) + "</span>" : ""}</div>`;
   const paused = m.state === "paused";
   const loading = !paused && m.phase !== "Baixando";
   const detail = paused
@@ -474,6 +490,8 @@ function showDetails(m: Media) {
           .join(" · ")
       : null,
     m.error,
+    m.caption_warning,
+    ...(m.files ?? []).filter((f) => /\.(vtt|srt)$/i.test(f)),
     m.state === "active" ? m.phase : null,
     !m.timing && !m.private && m.first_progress_ms != null
       ? "Do início da tarefa ao primeiro progresso · " +
@@ -510,6 +528,7 @@ const submit = $<HTMLButtonElement>("#submit");
 let advanced = false,
   exact: ReturnType<typeof setupTracks>;
 function destination(sound: boolean) {
+  showCaptions(sound);
   if (!picked)
     setFolder((sound && preferences.audioFolder) || preferences.folder);
 }
@@ -543,6 +562,7 @@ $("#advanced").onclick = () => {
   renderMode();
 };
 interface Preview {
+  captions?: Language[];
   title: string;
   channel: string;
   duration: string;
@@ -705,6 +725,7 @@ function analyze(delay = 300) {
   clearTimeout(debounce);
   problem();
   preview = undefined;
+  languages();
   photo.hidden = true;
   photo.removeAttribute("src");
   $("#duration").textContent = "";
@@ -744,6 +765,7 @@ function analyze(delay = 300) {
         return;
       }
       preview = data;
+      languages(data.captions);
       $("#retry").hidden = false;
       $("#mediaTitle").textContent = data.title || "YouTube";
       $("#author").textContent = [
@@ -846,7 +868,9 @@ options.onclose = () => {
 $("#paste").onclick = async () => {
   url.focus();
   try {
-    const value = await navigator.clipboard.readText();
+    const value = await (isTauri()
+      ? readText()
+      : navigator.clipboard.readText());
     if (/\s/.test(value.trim())) void batch(value.trim(), true);
     else if (value.trim()) {
       url.value = value.trim();
@@ -878,7 +902,7 @@ $("#options").onsubmit = async (e) => {
   try {
     if (!isTauri()) throw new Error("Use o aplicativo para Windows.");
     const id = await enqueue<number>("start_download", {
-      request: { ...request, url: link.value.trim() },
+      request: { ...request, captions: captions(), url: link.value.trim() },
       usePicked: picked,
     });
     if (id === null) return;

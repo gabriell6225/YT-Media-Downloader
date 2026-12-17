@@ -7,6 +7,7 @@ use std::{
 
 #[derive(Clone, Serialize)]
 pub struct Preview {
+    pub captions: Vec<crate::captions::Language>,
     #[serde(skip)]
     expiry: Option<u64>,
     pub title: String,
@@ -60,6 +61,7 @@ impl Preview {
             hs
         };
         Ok(Self {
+            captions: crate::captions::languages(&v),
             expiry: expiry(&v),
             title: text("title"),
             channel: text("channel"),

@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { copiedLink, selection, totals } from "../src/features.ts";
+import { expand, prepare, requests } from "../src/batch-model.ts";
+test("Only isolated public YouTube URLs produce canonical clipboard suggestions", () => {
+  const expected = "https://www.youtube.com/watch?v=abcdefghijk";
+  for (const raw of [
+    "https://youtu.be/abcdefghijk?si=abc",
+    "https://youtube.com/shorts/abcdefghijk",
+    expected + "&list=PLabc",
+  ])
+    assert.equal(copiedLink(raw), expected);
+  for (const raw of [
+    "private text",
+    expected + " hello",
+    "https://youtube.com.example/watch?v=abcdefghijk",
+    "https://user@youtu.be/abcdefghijk",
+    "javascript:alert(1)",
+    "https://youtu.be/x",
+  ])
+    assert.equal(copiedLink(raw), "");
+  assert.equal(
+    copiedLink("https://music.youtube.com/playlist?list=PLabc&si=abc"),
+    "https://music.youtube.com/playlist?list=PLabc",
+  );
+});
+test("Caption selection is opt-in, bounded and literal", () => {
+  assert.equal(selection("srt", "", ""), undefined);
+  assert.deepEqual(selection("vtt", "pt-BR, en", "es"), {
+    format: "vtt",
+    manual: ["pt-BR", "en"],
+    automatic: ["es"],
+  });
+  for (const s of ["en.*", "all", "--exec", "pt", "a b c d e f g h"])
+    assert.throws(() => selection("srt", s, "pt"));
+});
+test("Statistics use local calendar boundaries and completed media only", () => {
+  const now = new Date(2026, 5, 12, 10);
+  const items = [
+    { done: true, bytes: 100, at: +new Date(2026, 5, 6) },
+    { done: false, bytes: 200, at: +now },
+    { done: true, bytes: 300, at: +new Date(2026, 5, 5, 23, 59) },
+  ];
+  assert.deepEqual(totals(items, 7, now), {
+    items: 2,
+    done: 1,
+    errors: 1,
+    bytes: 100,
+  });
+  assert.equal(totals(items, 1, now).bytes, 0);
+  assert.equal(totals(items, 0, now).bytes, 400);
+});
+test("Playlist position survives filtering", () => {
+  const { items } = prepare(
+    expand("https://youtube.com/playlist?list=example", [
+      { id: "aaaaaaaaaaa", available: false },
+      { id: "bbbbbbbbbbb", available: true },
+    ]),
+    { video: "MP4", quality: "720p" },
+  );
+  assert.equal(requests(items, false)[0].position, 2);
+});

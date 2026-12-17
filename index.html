@@ -75,6 +75,13 @@
           </button>
           <button class="primary"><i data-icon="Plus"></i>Novo download</button>
         </form>
+        <div id="clipboardSuggestion" hidden>
+          <i data-icon="Clipboard"></i> Link do YouTube copiado
+          <button id="reviewLink">Revisar</button
+          ><button id="dismissLink" title="Ignorar link">
+            <i data-icon="X"></i>
+          </button>
+        </div>
         <section id="toolbar" aria-label="Filtrar downloads">
           <nav></nav>
           <div id="tools">
@@ -196,6 +203,26 @@
             </button>
           </div>
         </div>
+        <details class="captions" id="captionBox" hidden>
+          <summary>Legendas · Opcional</summary>
+          <div class="pair">
+            <label
+              >Buscar idioma<input
+                id="captionFilter"
+                placeholder="Português, en…" /></label
+            ><label
+              >Formato<select id="captionFormat">
+                <option value="srt">SRT</option>
+                <option value="vtt">VTT</option>
+              </select></label
+            >
+          </div>
+          <div id="captionList"></div>
+          <p>
+            Até oito idiomas, uma origem por idioma. Os arquivos ficam ao lado
+            do vídeo.
+          </p>
+        </details>
         <p id="hint"></p>
         <div id="problem" role="alert" hidden></div>
         <button class="primary" id="submit">Iniciar download</button>
@@ -246,6 +273,12 @@
           <button><i data-icon="Gauge"></i>Rede</button>
           <button><i data-icon="Video"></i>Vídeo</button>
           <button><i data-icon="Music2"></i>Áudio</button>
+          <button id="appearanceTab">
+            <i data-icon="Palette"></i>Aparência
+          </button>
+          <button id="statsTab">
+            <i data-icon="ChartColumn"></i>Estatísticas
+          </button>
           <button><i data-icon="Info"></i>Sobre</button>
         </aside>
         <div class="pages">
@@ -282,6 +315,17 @@
               <p>Um aviso por lote. Downloads incógnitos ficam em silêncio.</p>
             </div>
             <div class="card">
+              <h4>Área de transferência</h4>
+              <label class="check"
+                ><input type="checkbox" id="watchClipboard" />Sugerir links
+                copiados do YouTube</label
+              >
+              <p>
+                Com o app aberto, você revisa cada link antes de baixar. A
+                leitura fica suspensa no modo incógnito.
+              </p>
+            </div>
+            <div class="card">
               <h4>Novo download</h4>
               <label
                 >Tipo preferido<select id="prefType">
@@ -314,6 +358,28 @@
               <button class="path" id="audioFolder">
                 <i data-icon="FolderOpen"></i><span></span>Alterar
               </button>
+            </div>
+            <div class="card">
+              <h4>Nomes dos arquivos</h4>
+              <label
+                >Padrão personalizado<input
+                  id="pattern"
+                  maxlength="120"
+                  placeholder="Padrão do aplicativo"
+              /></label>
+              <div id="tokens">
+                <button data-field="posicao">Posição</button
+                ><button data-field="artista">Artista</button
+                ><button data-field="album">Álbum</button
+                ><button data-field="titulo">Título</button
+                ><button id="nameDefault">Limpar</button>
+              </div>
+              <p>Exemplo de vídeo</p>
+              <output id="namePreview"></output>
+              <p>
+                Use os campos acima e separadores como “ - ”. Deixe em branco
+                para manter o padrão. A extensão é automática.
+              </p>
             </div>
             <div class="card">
               <h4>Organização</h4>
@@ -438,10 +504,69 @@
             </div>
           </section>
           <section hidden>
+            <h2>Aparência</h2>
+            <p>Veja as mudanças aqui e salve para usá-las no aplicativo.</p>
+            <div class="card">
+              <h4>Personalização</h4>
+              <div class="pair">
+                <label
+                  >Tema<select id="theme">
+                    <option value="">Escuro original</option>
+                    <option value="ocean">Oceano</option>
+                    <option value="graphite">Grafite</option>
+                  </select></label
+                >
+                <label
+                  >Cor de destaque<select id="accent">
+                    <option value="">Violeta</option>
+                    <option value="blue">Azul</option>
+                    <option value="mint">Menta</option>
+                    <option value="rose">Rosa</option>
+                  </select></label
+                >
+              </div>
+            </div>
+            <div class="card">
+              <h4>Prévia</h4>
+              <div id="sample">
+                <i data-icon="Download"></i>Baixando vídeo<span>64%</span>
+              </div>
+              <div class="track"><div style="width: 64%"></div></div>
+              <button id="resetLook">Restaurar aparência original</button>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Estatísticas</h2>
+            <p>
+              Somente neste dispositivo. Downloads incógnitos ficam de fora.
+            </p>
+            <div class="card">
+              <label
+                >Período<select id="period">
+                  <option value="1">Hoje</option>
+                  <option selected value="7">Últimos 7 dias</option>
+                  <option value="30">Últimos 30 dias</option>
+                  <option value="0">Desde o início</option>
+                </select></label
+              >
+              <div id="stats" aria-live="polite"></div>
+              <p>
+                Volume dos arquivos de mídia concluídos. Cada item conta uma
+                vez, mesmo se você tentar novamente.
+              </p>
+            </div>
+            <div class="card">
+              <button id="resetStats">
+                <i data-icon="Trash2"></i>Zerar estatísticas
+              </button>
+              <p>Os arquivos e a fila serão mantidos.</p>
+            </div>
+          </section>
+          <section hidden>
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.8.0 · Candidata</h4>
+              <h4>Versão 0.9.0 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.
@@ -469,6 +594,17 @@
           <button class="primary" value="copy">Salvar cópia</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="confirmStats">
+      <h2>Zerar estatísticas?</h2>
+      <p>
+        Apaga os contadores de todos os períodos imediatamente. Seus arquivos e
+        a fila serão mantidos.
+      </p>
+      <div class="actions">
+        <button id="keepStats" autofocus>Cancelar</button
+        ><button class="primary" id="eraseStats">Zerar tudo</button>
+      </div>
     </dialog>
     <dialog id="discard">
       <h2>Descartar alterações?</h2>
@@ -511,6 +647,24 @@
           ></label>
           <button id="applyGroup">Aplicar aos marcados</button>
         </div>
+        <details class="captions" id="batchCaptions">
+          <summary>Legendas dos vídeos · Opcional</summary>
+          <div class="batchLine">
+            <label
+              >Manuais<input id="manualCodes" placeholder="pt-BR, en" /></label
+            ><label>Automáticas<input id="autoCodes" placeholder="es" /></label
+            ><label
+              >Formato<select id="batchCaptionFormat">
+                <option value="srt">SRT</option>
+                <option value="vtt">VTT</option>
+              </select></label
+            >
+          </div>
+          <p>
+            Até oito códigos diferentes. Se faltar uma legenda, o vídeo será
+            salvo com um aviso.
+          </p>
+        </details>
         <div class="batchLine" id="batchTools">
           <label><input type="checkbox" id="markAll" />Todos</label>
           <span id="batchCount" aria-live="polite"></span>

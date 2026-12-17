@@ -6,6 +6,8 @@ use url::Url;
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<crate::captions::Choice>,
     pub url: String,
     pub format: String,
     pub quality: String,
@@ -71,6 +73,13 @@ impl Request {
     pub fn validate(mut self) -> Result<Self, String> {
         self.url =
             youtube(&self.url).ok_or("Informe o link de um vídeo ou playlist do YouTube.")?;
+        if self
+            .captions
+            .as_ref()
+            .is_some_and(|c| self.audio() || !c.valid())
+        {
+            return Err("Confira o formato e os idiomas das legendas.".into());
+        }
         if self.limit > 1_048_576 {
             return Err("Limite de banda inválido.".into());
         }
@@ -296,6 +305,14 @@ pub struct Timing {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Media {
     #[serde(default)]
+    pub finished_at: u64,
+    #[serde(default)]
+    pub pattern: String,
+    #[serde(default)]
+    pub position: usize,
+    #[serde(default)]
+    pub caption_warning: String,
+    #[serde(default)]
     pub batch_id: u64,
     #[serde(default)]
     pub organization: crate::engine::Group,
@@ -344,6 +361,10 @@ impl Media {
         Self {
             id,
             batch_id: id,
+            finished_at: 0,
+            pattern: String::new(),
+            position: 1,
+            caption_warning: String::new(),
             organization: Default::default(),
             playlist: String::new(),
             request,
@@ -489,6 +510,7 @@ mod tests {
                 limit: 0,
                 private: false,
                 selection: None,
+                captions: None,
             },
         );
         m.update(r#"M{"title":"Teste","id":"1234567890A"}"#);
