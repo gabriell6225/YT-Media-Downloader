@@ -1,3 +1,4 @@
+import { scheduleField } from "./schedule";
 import "@fontsource-variable/inter";
 import "./style.css";
 import { failure } from "./errors";
@@ -41,6 +42,7 @@ import {
   Info,
   Trash2,
   ListMinus,
+  Power,
   ListChecks,
   ListX,
   Gauge,
@@ -59,6 +61,9 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 const input = (id: string) => $<HTMLInputElement>(id);
 const icons = {
+  Clock3,
+  CirclePause,
+  Power,
   ListChecks,
   ListX,
   Gauge,
@@ -175,7 +180,21 @@ const escapeText = (s: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
+function scheduledLabel(m: Media) {
+  return new Date(m.scheduled_at!).toLocaleString("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
 function metrics(m: Media) {
+  if (m.state === "scheduled")
+    return (
+      '<div class="metrics"><b>' +
+      icon(Clock3) +
+      "Agendado para " +
+      scheduledLabel(m) +
+      "</b></div>"
+    );
   if (m.state === "error") {
     const [title, tip] = failure(m.error ?? "");
     return `<div class="metrics failed" title="${tip}"><b>${title}</b><span>${tip}</span></div>`;
@@ -203,7 +222,11 @@ function row(m: Media) {
       ? (["Pausar", Pause] as const)
       : m.state !== "done"
         ? ([
-            m.state === "error" ? "Tentar novamente" : "Retomar",
+            m.state === "scheduled"
+              ? "Iniciar agora"
+              : m.state === "error"
+                ? "Tentar novamente"
+                : "Retomar",
             Play,
           ] as const)
         : (["Abrir pasta", FolderOpen] as const);
@@ -236,9 +259,9 @@ function render() {
     (Object.keys(states) as Filter[])
       .filter(
         (key) =>
-          key !== "error" ||
-          filter === "error" ||
-          queue.some((m) => m.state === "error"),
+          (key !== "error" && key !== "scheduled") ||
+          filter === key ||
+          queue.some((m) => m.state === key),
       )
       .map(
         (key) =>
@@ -310,6 +333,8 @@ async function sync() {
   window.clearTimeout(pending);
   if (queue.some((m) => m.state === "active"))
     pending = window.setTimeout(sync, 500);
+  else if (queue.some((m) => m.state === "scheduled"))
+    pending = window.setTimeout(sync, 1500);
 }
 async function control(
   action: "pause" | "resume" | "remove" | "prioritize" | "clear",
@@ -392,6 +417,7 @@ list.onclick = (e) => {
     (item) => item.id === Number(btn.closest("article")!.dataset.id),
   )!;
   if (btn.classList.contains("action")) {
+    if (m.state === "scheduled") return void changeTime(m.id, null, true);
     if (m.state === "done") return openDownloads(m.id);
     void control(m.state === "active" ? "pause" : "resume", m.id);
   } else {
@@ -399,6 +425,10 @@ list.onclick = (e) => {
     selected = m;
     window.clearTimeout(hoverTimer);
     if (!close) hint(m, "menu");
+    $("#editTime").hidden = m.state !== "scheduled" && m.state !== "paused";
+    $("#editTime span").textContent =
+      m.state === "paused" ? "Agendar download" : "Editar horário";
+    $("#unschedule").hidden = m.state !== "scheduled";
     $("#prioritize").hidden = m.state !== "active";
     $("#prioritize span").textContent = m.priority
       ? "Remover prioridade"
@@ -483,7 +513,9 @@ function showDetails(m: Media) {
     m.title,
     m.url || m.channel,
     m.format + " • " + m.quality + " • " + size(m.mb),
-    states[m.state] + " (" + Math.floor(m.percent) + "%)",
+    m.state === "scheduled"
+      ? "Agendado para " + scheduledLabel(m)
+      : states[m.state] + " (" + Math.floor(m.percent) + "%)",
     m.selection
       ? [
           m.selection.video && "Vídeo #" + m.selection.video,
@@ -860,6 +892,7 @@ async function showOptions() {
     ? "Novo · Incógnito"
     : "Novo download";
   picked = false;
+  singleTime.reset(incognito);
   options.showModal();
   analyze(0);
   link.focus();
@@ -910,6 +943,7 @@ $("#options").onsubmit = async (e) => {
     if (!isTauri()) throw new Error("Use o aplicativo para Windows.");
     const id = await enqueue<number>("start_download", {
       request: { ...request, captions: captions(), url: link.value.trim() },
+      scheduledAt: singleTime.value(),
       usePicked: picked,
     });
     if (id === null) return;
@@ -931,3 +965,108 @@ if (isTauri())
     render();
     return sync();
   });
+
+const singleTime = scheduleField(
+  "singleTime",
+  (on) => (submit.textContent = on ? "Agendar download" : "Iniciar download"),
+);
+const editField = scheduleField("editField");
+const timeDialog = $<HTMLDialogElement>("#timeDialog");
+let editingId = 0;
+$("#editTime").onclick = () => {
+  editingId = selected.id;
+  editField.reset(selected.private, selected.scheduled_at);
+  $("#timeError").hidden = true;
+  timeDialog.showModal();
+};
+$("#backTime").onclick = () => timeDialog.close();
+$("#saveTime").onclick = () => {
+  try {
+    void changeTime(editingId, editField.value(), false);
+  } catch (e) {
+    showTimeError(e);
+  }
+};
+function showTimeError(e: unknown) {
+  $("#timeError").hidden = false;
+  $("#timeError").textContent = String(e);
+}
+$("#unschedule").onclick = () => void changeTime(selected.id, null, false);
+async function changeTime(
+  id: number,
+  scheduledAt: number | null,
+  startNow: boolean,
+) {
+  try {
+    await invoke("schedule_download", { id, scheduledAt, startNow });
+    timeDialog.close();
+    filter = "all";
+    await sync();
+    if (!scheduledAt && !startNow)
+      notify("Agendamento cancelado. Download pausado.");
+  } catch (e) {
+    if (timeDialog.open) showTimeError(e);
+    else notify(String(e));
+  }
+}
+
+const powerDialog = $<HTMLDialogElement>("#powerDialog");
+const banner = $("#countdown");
+let armed = false,
+  powerTimer = 0,
+  powerRevision = 0;
+interface PowerStatus {
+  armed: boolean;
+  remaining: number | null;
+  finished: boolean;
+  simulated: boolean;
+}
+async function power(enabled: boolean | null) {
+  const revision = ++powerRevision;
+  clearTimeout(powerTimer);
+  try {
+    const state = await invoke<PowerStatus>("session_power", {
+      enabled,
+      visible:
+        !banner.hidden &&
+        !document.hidden &&
+        !document.querySelector("dialog[open]"),
+    });
+    if (revision !== powerRevision) return;
+    if (state.finished)
+      notify(
+        state.simulated
+          ? "Simulação concluída. Nenhum comando enviado ao Windows."
+          : "Desligamento solicitado ao Windows.",
+      );
+    else if (armed && !state.armed) notify("Desligamento cancelado.");
+    armed = state.armed;
+    banner.hidden = state.remaining === null;
+    $("#powerTime").textContent =
+      (state.simulated ? "Simulação · " : "") +
+      "O PC será desligado em " +
+      state.remaining +
+      " s";
+    $("#power").setAttribute("aria-pressed", String(armed));
+    $("#power span").textContent = armed
+      ? state.simulated
+        ? "Simulação ativa"
+        : "Cancelar desligamento"
+      : "Desligar ao concluir";
+    if (armed) powerTimer = window.setTimeout(() => void power(null), 850);
+  } catch (e) {
+    if (revision !== powerRevision) return;
+    notify(String(e));
+    if (armed) powerTimer = window.setTimeout(() => void power(false), 1000);
+  }
+}
+$("#power").onclick = () => {
+  if (armed) void power(false);
+  else powerDialog.showModal();
+};
+$("#backPower").onclick = () => powerDialog.close();
+$("#armPower").onclick = () => {
+  powerDialog.close();
+  void power(true);
+};
+$("#stopPower").onclick = () => void power(false);

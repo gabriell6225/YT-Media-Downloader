@@ -128,15 +128,38 @@ mod ipc {
         .await
     }
     #[tauri::command]
+    async fn schedule_download(
+        id: u64,
+        scheduled_at: Option<u64>,
+        start_now: bool,
+        queue: State<'_, Queue>,
+    ) -> Result<(), String> {
+        blocking(queue, move |q| q.reschedule(id, scheduled_at, start_now)).await
+    }
+    #[tauri::command]
+    async fn session_power(
+        enabled: Option<bool>,
+        visible: bool,
+        queue: State<'_, Queue>,
+    ) -> Result<crate::engine::PowerStatus, String> {
+        blocking(queue, move |q| q.session_power(enabled, visible)).await
+    }
+    #[tauri::command]
     async fn start_batch(
         items: Vec<crate::engine::BatchItem>,
         use_picked: bool,
         conflict: Option<crate::engine::Conflict>,
+        scheduled_at: Option<u64>,
         queue: State<'_, Queue>,
     ) -> Result<Vec<u64>, String> {
         let q = queue.inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
-            q.submit(items, use_picked, conflict.unwrap_or_default())
+            q.enqueue(
+                items,
+                use_picked,
+                conflict.unwrap_or_default(),
+                scheduled_at,
+            )
         })
         .await
         .map_err(|e| e.to_string())?
@@ -147,14 +170,16 @@ mod ipc {
         request: Request,
         use_picked: Option<bool>,
         conflict: Option<crate::engine::Conflict>,
+        scheduled_at: Option<u64>,
         queue: State<'_, Queue>,
     ) -> Result<u64, String> {
         blocking(queue, move |queue| {
             Ok(queue
-                .submit(
+                .enqueue(
                     vec![crate::engine::BatchItem::single(request)],
                     use_picked.unwrap_or(false),
                     conflict.unwrap_or_default(),
+                    scheduled_at,
                 )?
                 .first()
                 .copied()
@@ -227,10 +252,13 @@ mod ipc {
                         app.path().app_local_data_dir()?,
                     )?
                 });
+                app.state::<Queue>().start_scheduler();
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
                 start_download,
+                schedule_download,
+                session_power,
                 parse_links,
                 start_batch,
                 prepare_batch,

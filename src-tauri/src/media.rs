@@ -269,6 +269,7 @@ impl Request {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
+    Scheduled,
     Active,
     Paused,
     Done,
@@ -345,6 +346,8 @@ pub struct Media {
     pub metadata: bool,
     #[serde(flatten)]
     pub request: Request,
+    #[serde(default)]
+    pub scheduled_at: Option<u64>,
     pub state: Status,
     pub title: String,
     pub channel: String,
@@ -384,6 +387,7 @@ impl Media {
             request,
             title: title.into(),
             channel: "YouTube".into(),
+            scheduled_at: None,
             state: Status::Active,
             timing: None,
             transferring: false,

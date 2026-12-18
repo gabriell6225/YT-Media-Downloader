@@ -570,3 +570,81 @@ header #settings {
 :root[data-accent]:not([data-accent=""]) input[type="checkbox"] {
   accent-color: var(--lavender) !important;
 }
+.schedule {
+  margin: 14px 0;
+}
+.switchTime,
+.shortcuts,
+#countdown {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.switchTime {
+  cursor: pointer;
+  width: fit-content;
+}
+.switchTime input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--tint, #9463ff);
+}
+.timeBox {
+  margin-top: 12px;
+}
+.timeBox p {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.shortcuts {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.shortcuts button {
+  font-size: 12px;
+  background: var(--wash, #31284b);
+  color: var(--lavender);
+  padding: 6px 10px;
+}
+.shortcuts button:hover {
+  color: white;
+}
+#timeError {
+  color: #ff9baf;
+}
+#powerDialog .actions,
+#timeDialog .actions {
+  padding: 16px 0 0;
+}
+#power {
+  margin-left: auto;
+  margin-right: 16px;
+}
+#power[aria-pressed="true"],
+.scheduled .metrics b {
+  color: var(--lavender);
+}
+#countdown {
+  justify-content: center;
+  flex: none;
+  background: var(--wash, #31284b);
+  padding: 8px;
+  gap: 12px;
+  font-size: 13px;
+}
+#stopPower {
+  background: var(--panel, #1d1d27);
+  color: white;
+}
+@media (max-width: 940px) {
+  #power span {
+    display: none;
+  }
+  #power {
+    margin-right: 4px;
+  }
+  #power[aria-pressed="true"] {
+    background: var(--wash, #31284b);
+  }
+}

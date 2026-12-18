@@ -1,6 +1,13 @@
-# Homologação manual da v0.9.5 no Windows x64
+# Homologação manual da v0.9.6 no Windows x64
 
-## Novidades da v0.9.5
+## Novidades da v0.9.6
+
+- [ ] Agende um item e um lote. Edite um horário, cancele outro, confira Pausados e inicie agora. Faça um agendamento vencer com o app fechado e confirme a entrada na fila ao reabrir. Verifique a ausência de itens incógnitos após reiniciar.
+- [ ] Confira as vagas e o teto global com tarefas vencendo juntas. Verifique notificações ao concluir o lote.
+- [ ] Para testar sem desligar a máquina, defina YTM_SIMULATE_SHUTDOWN=1 somente no processo de teste antes de abrir o portátil. Verifique “Simulação ativa”. Cancele durante a contagem, adicione uma nova tarefa e teste falha, pausa e conversão. A opção deve iniciar desligada a cada abertura.
+- [ ] Aguarde o fim dos 60 segundos em simulação e confira que o app continua aberto. Não execute o desligamento real na máquina de uso diário.
+
+## Recursos da v0.9.5
 
 - [ ] Compare o cartão e Detalhes para links indisponíveis e falhas desconhecidas. Verifique a ocultação de dados e a continuidade do lote.
 - [ ] Baixe uma faixa autorizada como Original e Original otimizado. Compare codec e a sequência de SHA-256 com `ffprobe -select_streams a:0 -show_packets -show_data_hash sha256 -show_entries packet=data_hash arquivo`. Repita com os metadados desligados.
@@ -33,7 +40,7 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.9.5
+## Prioridade e tempo de início na v0.9.6
 
 - [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.

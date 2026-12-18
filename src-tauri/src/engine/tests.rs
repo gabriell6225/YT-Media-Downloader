@@ -1,5 +1,5 @@
 use super::*;
-fn request() -> Request {
+pub(super) fn request() -> Request {
     Request {
         url: "https://youtu.be/abcdefghijk".into(),
         format: "MP3".into(),
@@ -31,7 +31,7 @@ fn missing_tools() {
     assert!(q.list().is_empty());
     fs::remove_dir(root).unwrap();
 }
-fn tools() -> PathBuf {
+pub(super) fn tools() -> PathBuf {
     PathBuf::from(std::env::var_os("YTM_TEST_TOOLS").unwrap_or_else(|| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tools")
@@ -1463,5 +1463,75 @@ fn optimized_album_tags_and_packets() {
         }
         assert!(!packets(&input).is_empty() && packets(&input) == packets(&out));
     }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn scheduled_batch_restore_edit_cancel_and_missed_time() {
+    let base = fixture(false);
+    let root = base.folder.clone();
+    let restore = || Queue::restore(tools(), root.clone(), root.join("data")).unwrap();
+    let q = restore();
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        + 60000;
+    let mut private = request();
+    private.private = true;
+    let make = |r| BatchItem::single(r);
+    assert!(q
+        .enqueue(vec![make(request())], false, Conflict::Ask, Some(1))
+        .is_err());
+    let ids = q
+        .enqueue(
+            vec![make(request()), make(request()), make(private)],
+            false,
+            Conflict::Copy,
+            Some(at),
+        )
+        .unwrap();
+    q.release_due(at - 1);
+    assert!(q.list().iter().all(|m| m.state == Status::Scheduled));
+    q.reschedule(ids[1], Some(at + 60000), false).unwrap();
+    q.shutdown();
+    let q = restore();
+    assert_eq!(q.list().len(), 2);
+    assert_eq!(q.list()[0].scheduled_at, Some(at + 60000));
+    q.release_due(at);
+    wait_until(|| q.list()[1].state == Status::Done);
+    q.reschedule(ids[1], None, false).unwrap();
+    assert_eq!(q.list()[0].state, Status::Paused);
+    q.reschedule(ids[1], Some(at + 60000), false).unwrap();
+    q.reschedule(ids[1], None, true).unwrap();
+    wait_until(|| q.list()[0].state == Status::Done);
+    q.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+#[test]
+#[ignore = "requires media tools"]
+fn new_item_and_cancel_disarm_shutdown() {
+    let q = fixture(false);
+    let root = q.folder.clone();
+    let add = || {
+        q.enqueue(
+            vec![BatchItem::single(request())],
+            false,
+            Conflict::Copy,
+            Some(253402300799000),
+        )
+        .unwrap()
+    };
+    add();
+    let power = |v| q.session_power(v, true).unwrap().armed;
+    assert!(power(Some(true)));
+    assert!(!power(Some(false)));
+    assert!(power(Some(true)));
+    q.tasks.lock().unwrap()[0].media.state = Status::Done;
+    assert!(power(None));
+    add();
+    assert!(!power(None));
+    q.shutdown();
     fs::remove_dir_all(root).unwrap();
 }

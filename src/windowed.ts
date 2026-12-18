@@ -60,6 +60,7 @@ export function queueView(
         !card ||
         !prev ||
         prev.state !== m.state ||
+        prev.scheduled_at !== m.scheduled_at ||
         prev.priority !== m.priority ||
         prev.channel !== m.channel ||
         prev.title !== m.title ||
