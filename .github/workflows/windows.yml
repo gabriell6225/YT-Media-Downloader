@@ -80,6 +80,8 @@ jobs:
         run: ./packaging/portable.ps1 | Tee-Object artifacts/portable.log
       - name: Signed update and NSIS upgrade
         id: upgrade
+        env:
+          YTM_DISPOSABLE_CI: "1"
         timeout-minutes: 8
         run: ./packaging/test-update.ps1 | Tee-Object artifacts/upgrade.log
       - name: Public CC BY video, no authentication

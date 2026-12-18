@@ -43,3 +43,5 @@ Test-PortableWindow $moved
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
 "Portable archive and relocation OK $hash"
+# Reuse an actual v0.9.8 configuration as input to the upgrade exercise.
+Copy-Item "$moved/Data/settings.json" "$env:RUNNER_TEMP/ytm-prefs.json"

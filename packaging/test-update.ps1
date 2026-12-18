@@ -1,6 +1,7 @@
 # The candidate key is valid only inside this CI run. Never ship its secret.
 #requires -Version 7.0
 $ErrorActionPreference='Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:YTM_DISPOSABLE_CI -ne '1') {throw 'This test requires a disposable GitHub-hosted runner'}
 $key = Join-Path $env:RUNNER_TEMP 'candidate.key'
 $setup = Get-Item 'artifacts/YT-Media-Downloader-0.9.8-candidate-windows-x64-setup.exe'
 try {
@@ -37,7 +38,17 @@ $dest = $dest.Trim()
 if (!(Test-Path -LiteralPath "$dest/yt-media-downloader.exe")) {throw 'Expected test install'}
 Copy-Item artifacts/qa-client.exe "$dest/yt-media-downloader.exe" -Force
 $data = Join-Path $env:LOCALAPPDATA 'com.ytmedia.downloader'
+# Do not rely on how soon WebView2 saves its defaults on first launch.
+New-Item -ItemType Directory -Force -Path $data | Out-Null
+$seed = Get-Content "$env:RUNNER_TEMP/ytm-prefs.json" -Raw | ConvertFrom-Json
+$seed.parallel = 3
+$seed.autoUpdates = $false
+$seed | ConvertTo-Json -Depth 8 | Set-Content "$data/settings.json" -Encoding utf8NoBOM
+'[]' | Set-Content "$data/queue.json" -Encoding utf8NoBOM
+$queueHash = (Get-FileHash "$data/queue.json").Hash
 $prefs = (Get-FileHash "$data/settings.json").Hash
 $upgrade=Start-Process -FilePath $setup.FullName -ArgumentList "/S /UPDATE /D=$dest" -PassThru -Wait
-if ($upgrade.ExitCode -or (Get-FileHash "$dest/yt-media-downloader.exe").Hash -ne (Get-Content "$env:RUNNER_TEMP/ytm-final.txt").Trim() -or (Get-FileHash "$data/settings.json").Hash -ne $prefs) {throw 'Update or preference preservation failed'}
-'NSIS /UPDATE restored final executable and preserved settings'
+if ($upgrade.ExitCode) {throw "Update failed with exit code $($upgrade.ExitCode)"}
+if ((Get-FileHash "$data/queue.json").Hash -ne $queueHash) {throw 'Queue changed during upgrade'}
+if ((Get-FileHash "$dest/yt-media-downloader.exe").Hash -ne (Get-Content "$env:RUNNER_TEMP/ytm-final.txt").Trim() -or (Get-FileHash "$data/settings.json").Hash -ne $prefs) {throw 'Update or preference preservation failed'}
+'NSIS /UPDATE restored final executable and preserved settings and empty queue'
