@@ -3,7 +3,7 @@ use pgp::composed::{Deserializable, DetachedSignature, SignedPublicKey};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::{self, Cursor},
+    io::{self, Cursor, Read},
     path::Path,
 };
 
@@ -55,8 +55,8 @@ pub fn unpack(list: &[u8], sig: &[u8], bytes: &[u8], dir: &Path) -> Result<(), &
     }
     let mut total = 0u64;
     for i in 0..zip.len() {
-        let mut member = zip.by_index(i).map_err(|_| INVALID)?;
-        let name = member.name();
+        let member = zip.by_index(i).map_err(|_| INVALID)?;
+        let name = member.name().map_err(|_| INVALID)?;
         if member.is_symlink()
             || !(name == "yt-dlp.exe" || name.starts_with("_internal/"))
             || name.contains([':', '\\'])
@@ -76,7 +76,8 @@ pub fn unpack(list: &[u8], sig: &[u8], bytes: &[u8], dir: &Path) -> Result<(), &
         }
         fs::create_dir_all(path.parent().ok_or(INVALID)?).map_err(|_| STORAGE)?;
         let mut f = fs::File::create_new(path).map_err(|_| STORAGE)?;
-        if io::copy(&mut member, &mut f).map_err(|_| STORAGE)? != member.size() {
+        let expected = member.size();
+        if io::copy(&mut member.take(expected + 1), &mut f).map_err(|_| STORAGE)? != expected {
             return Err(INVALID);
         }
     }
