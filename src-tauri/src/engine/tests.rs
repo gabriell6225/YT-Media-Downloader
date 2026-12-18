@@ -1561,6 +1561,63 @@ fn clip_rejects_empty_reversed_and_original_reencode() {
 
 #[test]
 #[ignore = "requires media tools"]
+fn clip_original_opus_discards_leading_webm_cluster() {
+    let root = temp();
+    let input = root.join("long.webm");
+    assert!(std::process::Command::new(tools().join("ffmpeg.exe"))
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=56",
+            "-c:a",
+            "libopus",
+            "-cluster_time_limit",
+            "20000"
+        ])
+        .arg(&input)
+        .status()
+        .unwrap()
+        .success());
+    let mut r = request();
+    r.format = "Original otimizado".into();
+    r.quality = "Original".into();
+    let clip = Clip {
+        start: 30,
+        end: 50,
+        precise: false,
+    };
+    let output = clip
+        .render(&tools(), &r, &input, &AtomicBool::new(false))
+        .unwrap();
+    let check = std::process::Command::new(tools().join("ffprobe.exe"))
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "json",
+        ])
+        .arg(output)
+        .output()
+        .unwrap();
+    assert!(check.status.success());
+    let info: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
+    let seconds: f64 = info["format"]["duration"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    println!("Opus 30-50s duration={seconds}");
+    assert!((seconds - 20.).abs() < 0.1);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
 fn clip_video_audio_sync_and_publication() {
     let q = fixture(false);
     let root = q.folder.clone();
