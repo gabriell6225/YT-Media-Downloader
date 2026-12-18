@@ -14,9 +14,6 @@ impl Clip {
         if self.start >= self.end || self.end > 3599999 {
             return Err("Intervalo de recorte inválido.".into());
         }
-        if r.captions.is_some() {
-            return Err("Desmarque as legendas para recortar a mídia.".into());
-        }
         if self.precise && r.format.starts_with("Original") {
             return Err("Use o recorte rápido para manter o áudio original.".into());
         }
@@ -38,7 +35,7 @@ impl Clip {
         r: &Request,
         input: &Path,
         cancel: &AtomicBool,
-    ) -> Result<PathBuf, String> {
+    ) -> Result<Rendered, String> {
         self.validate(r)?;
         let before = probe(tools, input, cancel)?;
         if self.start as f64 >= before.duration || self.end as f64 > before.duration + 0.5 {
@@ -121,7 +118,47 @@ impl Clip {
                 "-c:v", "mpeg4", "-q:v", "3", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
             ]);
         }
-        if before.cover && !r.audio() {
+        if !self.precise && r.captions.is_some() {
+            cmd.args(["-avoid_negative_ts", "make_zero"]);
+        }
+        // Matroska stores artwork as an attachment. Mapping it as another
+        // video stream shifts the start of both real streams on some seeks.
+        let mut artwork = None;
+        if before.cover && ext == "mkv" {
+            let temp = tempfile::tempdir_in(input.parent().ok_or("Destino inválido.")?)
+                .map_err(|_| "Não foi possível preparar a capa.")?;
+            let (name, mime) = if before.png {
+                ("cover.png", "image/png")
+            } else {
+                ("cover.jpg", "image/jpeg")
+            };
+            let image = temp.path().join(name);
+            let mut extract = Command::new(tools.join("ffmpeg.exe"));
+            extract
+                .args(["-nostdin", "-v", "error", "-i"])
+                .arg(input)
+                .args([
+                    "-map",
+                    "0:v:disp:attached_pic",
+                    "-frames:v",
+                    "1",
+                    "-c:v",
+                    if before.jpeg || before.png {
+                        "copy"
+                    } else {
+                        "mjpeg"
+                    },
+                ])
+                .arg(&image);
+            music::run(extract, cancel).map_err(|_| "Falha ao extrair a capa do MKV.")?;
+            cmd.arg("-attach")
+                .arg(&image)
+                .arg("-metadata:s:t:0")
+                .arg(format!("mimetype={mime}"))
+                .arg("-metadata:s:t:0")
+                .arg(format!("filename={name}"));
+            artwork = Some(temp);
+        } else if before.cover && !r.audio() {
             cmd.args([
                 "-map",
                 "0:v:disp:attached_pic?",
@@ -135,14 +172,80 @@ impl Clip {
         music::run(cmd, cancel)
             .map_err(|_| "Falha no recorte com FFmpeg. Tente outro método ou formato.")?;
         let after = probe(tools, &output, cancel)?;
-        if (r.audio() && !after.audio)
-            || (!r.audio() && (!after.video || before.audio != after.audio))
-            || ((self.precise || r.audio()) && (after.duration - length as f64).abs() > 0.55)
-        {
-            return Err("Falha no recorte. Duração ou faixas inesperadas.".into());
+        if before.audio != after.audio || (!r.audio() && !after.video) {
+            return Err("Falha no recorte. Faixa de áudio ou vídeo ausente ou inesperada.".into());
         }
-        Ok(output)
+        if artwork.is_some() && !after.cover {
+            return Err("Falha no recorte. A capa do MKV não foi preservada.".into());
+        }
+        if (self.precise || r.audio()) && (after.duration - length as f64).abs() > 0.55 {
+            return Err(format!(
+                "Falha no recorte. Duração esperada de {length} s, obtida de {:.3} s.",
+                after.duration
+            ));
+        }
+        let window = r.captions.as_ref().and_then(|_| {
+            let mut origin = self.start as f64;
+            if !self.precise {
+                origin += first_pts(tools, input, self.start, cancel)? - after.video_start?;
+            }
+            Some(crate::captions::Window {
+                origin: (origin * 1000.).round() as i64,
+                duration: ((self.end as f64 - origin).min(after.duration) * 1000.).round() as i64,
+            })
+        });
+        Ok(Rendered {
+            file: output,
+            window,
+        })
     }
+}
+
+pub(super) struct Rendered {
+    pub file: PathBuf,
+    pub window: Option<crate::captions::Window>,
+}
+
+// Repeat only the input seek, copying one video packet without timestamp
+// normalization. Its PTS is relative to the requested cut, often negative.
+// Compare with its presentation time after the container shifted the streams.
+fn first_pts(tools: &Path, input: &Path, start: u32, cancel: &AtomicBool) -> Option<f64> {
+    let temp = tempfile::tempdir_in(input.parent()?).ok()?;
+    let path = temp.path().join("first.crc");
+    let mut cmd = Command::new(tools.join("ffmpeg.exe"));
+    cmd.args(["-nostdin", "-v", "error", "-ss"])
+        .arg(start.to_string())
+        .arg("-i")
+        .arg(input)
+        .args([
+            "-map",
+            "0:V:0",
+            "-c",
+            "copy",
+            "-frames:v",
+            "1",
+            "-avoid_negative_ts",
+            "disabled",
+            "-f",
+            "framecrc",
+        ])
+        .arg(&path);
+    music::run(cmd, cancel).ok()?;
+    let data = fs::read_to_string(path).ok()?;
+    let (num, den) = data
+        .lines()
+        .find_map(|l| l.strip_prefix("#tb 0: "))?
+        .split_once('/')?;
+    let pts = data
+        .lines()
+        .find(|l| l.starts_with("0,"))?
+        .split(',')
+        .nth(2)?
+        .trim()
+        .parse::<i64>()
+        .ok()?;
+    let seconds = pts as f64 * num.parse::<f64>().ok()? / den.parse::<f64>().ok()?;
+    seconds.is_finite().then_some(seconds)
 }
 
 struct Info {
@@ -150,6 +253,9 @@ struct Info {
     video: bool,
     audio: bool,
     cover: bool,
+    jpeg: bool,
+    png: bool,
+    video_start: Option<f64>,
 }
 fn probe(tools: &Path, file: &Path, cancel: &AtomicBool) -> Result<Info, String> {
     const ERROR: &str = "Falha no recorte. Não foi possível verificar a mídia.";
@@ -159,7 +265,7 @@ fn probe(tools: &Path, file: &Path, cancel: &AtomicBool) -> Result<Info, String>
         "-v",
         "error",
         "-show_entries",
-        "format=duration:stream=codec_type:stream_disposition=attached_pic",
+        "format=duration:stream=codec_type,codec_name,start_time:stream_disposition=attached_pic",
         "-of",
         "json",
         "-o",
@@ -178,14 +284,22 @@ fn probe(tools: &Path, file: &Path, cancel: &AtomicBool) -> Result<Info, String>
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|d| d.is_finite() && *d > 0.)
         .ok_or(ERROR)?;
+    let image = streams
+        .iter()
+        .find(|s| s["disposition"]["attached_pic"] == 1);
+    let codec = image.and_then(|s| s["codec_name"].as_str());
+    let video = streams
+        .iter()
+        .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1);
     Ok(Info {
         duration,
-        video: streams
-            .iter()
-            .any(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1),
+        video: video.is_some(),
+        video_start: video
+            .and_then(|s| s["start_time"].as_str()?.parse::<f64>().ok())
+            .filter(|s| s.is_finite()),
         audio: streams.iter().any(|s| s["codec_type"] == "audio"),
-        cover: streams
-            .iter()
-            .any(|s| s["disposition"]["attached_pic"] == 1),
+        cover: image.is_some(),
+        jpeg: codec == Some("mjpeg"),
+        png: codec == Some("png"),
     })
 }

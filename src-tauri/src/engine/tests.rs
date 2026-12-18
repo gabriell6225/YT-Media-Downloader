@@ -1601,7 +1601,7 @@ fn clip_original_opus_discards_leading_webm_cluster() {
             "-of",
             "json",
         ])
-        .arg(output)
+        .arg(output.file)
         .output()
         .unwrap();
     assert!(check.status.success());
@@ -1627,6 +1627,9 @@ fn clip_video_audio_sync_and_publication() {
         ("MP3", true),
         ("Opus", false),
         ("WEBM", true),
+        ("WEBM", false),
+        ("MKV", true),
+        ("MKV", false),
     ] {
         let mut r = request();
         r.format = format.into();
@@ -1665,7 +1668,10 @@ fn clip_video_audio_sync_and_publication() {
             .unwrap();
         let streams = info["streams"].as_array().unwrap();
         println!("Clip {format} precise={precise} duration={duration} {streams:?}");
-        assert!((duration - 1.).abs() < 0.2);
+        // The generated VP9 stream has only its initial keyframe.
+        // Stream copy retains it and the full first second in WebM.
+        let expected = if !precise && format == "WEBM" { 2. } else { 1. };
+        assert!((duration - expected).abs() < 0.2);
         if !m.request.audio() {
             let starts: Vec<_> = streams
                 .iter()
@@ -1709,4 +1715,165 @@ fn activation_waits_and_keeps_paused_item() {
     assert_eq!(next.list()[0].id, id);
     assert_eq!(next.list()[0].state, Status::Paused);
     fs::remove_dir_all(dir).unwrap()
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn mkv_attachment_and_fast_subtitle_origin() {
+    use std::process::Command;
+    let root = temp();
+    let input = root.join("long.mkv");
+    let image = root.join("cover.jpg");
+    let ffmpeg = tools().join("ffmpeg.exe");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=160x90",
+            "-frames:v",
+            "1"
+        ])
+        .arg(&image)
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x180:d=6",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=6",
+            "-c:v",
+            "mpeg4",
+            "-g",
+            "50",
+            "-sc_threshold",
+            "1000000000",
+            "-c:a",
+            "aac",
+            "-attach"
+        ])
+        .arg(&image)
+        .args([
+            "-metadata:s:t:0",
+            "mimetype=image/jpeg",
+            "-metadata",
+            "title=Teste"
+        ])
+        .arg(&input)
+        .status()
+        .unwrap()
+        .success());
+    let mut req = request();
+    req.format = "MKV".into();
+    req.quality = "144p".into();
+    req.captions = Some(
+        serde_json::from_value(serde_json::json!({"format":"vtt","manual":["pt"],"automatic":[]}))
+            .unwrap(),
+    );
+    for precise in [true, false] {
+        let clip = Clip {
+            start: 3,
+            end: 6,
+            precise,
+        };
+        let cut = clip
+            .render(&tools(), &req, &input, &AtomicBool::new(false))
+            .unwrap();
+        let window = cut.window.unwrap();
+        println!(
+            "MKV precise={precise}, origin={} ms length={} ms",
+            window.origin, window.duration
+        );
+        assert!((window.origin - if precise { 3000 } else { 2000 }).abs() < 90);
+        let check = Command::new(tools().join("ffprobe.exe"))
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=start_time:stream_disposition=attached_pic:format_tags=title",
+                "-of",
+                "json",
+            ])
+            .arg(&cut.file)
+            .output()
+            .unwrap();
+        let info: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
+        assert_eq!(info["format"]["tags"]["title"], "Teste");
+        assert_eq!(info["streams"][2]["disposition"]["attached_pic"], 1);
+        for i in [0, 1] {
+            assert!(
+                info["streams"][i]["start_time"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<f64>()
+                    .unwrap()
+                    .abs()
+                    < 0.1
+            );
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn clip_with_subtitles_and_empty_language() {
+    let q = fixture(false);
+    let root = q.folder.clone();
+    let path = root.join("fixture.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for (lang, times) in [
+        ("en", "00:00:00.700 --> 00:00:01.800"),
+        ("fr", "00:00:00.000 --> 00:00:00.100"),
+    ] {
+        let file = root.join(format!("{lang}.vtt"));
+        fs::write(&file, format!("WEBVTT\n\n{times}\nTeste\n")).unwrap();
+        data["subtitles"][lang] = serde_json::json!([{"ext":"vtt","url":url::Url::from_file_path(file).unwrap().as_str()}]);
+    }
+    fs::write(path, data.to_string()).unwrap();
+    for (format, precise) in [("srt", true), ("vtt", false)] {
+        let mut r = request();
+        r.format = "MP4".into();
+        r.quality = "720p".into();
+        r.clip = Some(Clip {
+            start: 1,
+            end: 2,
+            precise,
+        });
+        r.captions = Some(
+            serde_json::from_value(
+                serde_json::json!({"format":format,"manual":["en","fr"],"automatic":[]}),
+            )
+            .unwrap(),
+        );
+        q.add(r).unwrap();
+        wait_until(|| q.list()[0].state != Status::Active);
+        let m = q.list().remove(0);
+        assert_eq!(m.state, Status::Done, "{:?}", m.error);
+        assert!(
+            m.caption_warning.contains("Sem falas no trecho · fr"),
+            "{}",
+            m.caption_warning
+        );
+        let video = PathBuf::from(m.file.unwrap());
+        assert!(!video.with_extension(format!("fr.{format}")).exists());
+        let text = fs::read_to_string(video.with_extension(format!("en.{format}"))).unwrap();
+        println!("{format} precise={precise} {text}");
+        assert!(text.contains("Teste") && text.contains("00:00:00"));
+        if precise {
+            assert!(text.contains("00:00:00,000 --> 00:00:00,800"));
+        }
+    }
+    q.shutdown();
+    fs::remove_dir_all(root).unwrap();
 }

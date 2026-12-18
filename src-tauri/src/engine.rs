@@ -920,6 +920,7 @@ impl Queue {
                     return Err("Saída inesperada do yt-dlp.".into());
                 }
                 let cut;
+                let mut window = None;
                 let original = if let Some(clip) = m.request.clip {
                     if let Some(t) = self
                         .tasks
@@ -938,7 +939,8 @@ impl Queue {
                         stem = Some(original.file_stem().unwrap().to_string_lossy().into_owned())
                     }
                     cut = clip.render(&self.tools, &m.request, original, cancel)?;
-                    cut.as_path()
+                    window = cut.window;
+                    cut.file.as_path()
                 } else {
                     original
                 };
@@ -966,7 +968,23 @@ impl Queue {
                 }
                 let mut missing = Vec::new();
                 let mut files = Vec::new();
+                let mut empty = Vec::new();
                 for (lang, file) in captions {
+                    let file = if m.request.clip.is_some() {
+                        match window.ok_or(()).and_then(|w| w.trim_file(&file)) {
+                            Ok(Some(file)) => file,
+                            Ok(None) => {
+                                empty.push(lang);
+                                continue;
+                            }
+                            Err(()) => {
+                                missing.push(lang);
+                                continue;
+                            }
+                        }
+                    } else {
+                        file
+                    };
                     let name = format!("{}.{lang}", target.file_stem().unwrap().to_string_lossy());
                     match library::publish(
                         &m.destination,
@@ -988,12 +1006,17 @@ impl Queue {
                 {
                     t.media.files.extend(files);
                     t.media.audio_warning = warning;
+                    let mut notes = Vec::new();
                     if !missing.is_empty() {
-                        t.media.caption_warning = format!(
+                        notes.push(format!(
                             "Legendas indisponíveis ou com erro · {}",
                             missing.join(", ")
-                        );
+                        ));
                     }
+                    if !empty.is_empty() {
+                        notes.push(format!("Sem falas no trecho · {}", empty.join(", ")));
+                    }
+                    t.media.caption_warning = notes.join(" · ");
                     t.media
                         .finish_file(target.to_string_lossy().into_owned(), bytes);
                 }

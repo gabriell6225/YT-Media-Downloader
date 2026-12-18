@@ -1,6 +1,6 @@
-# Homologação manual da v0.9.9 no Windows x64
+# Homologação manual da v0.9.10 no Windows x64
 
-## Revisão da v0.9.9 · #16
+## Revisão da v0.9.10 · #16
 
 - [ ] Conferir commit, Actions e SHA-256. Testar atalho, abertura, encerramento, atualização e desinstalação em ambiente descartável. Registrar tamanho e tempos.
 - [ ] Em uma cópia isolada, verificar que só o cliente RC lê o manifesto de teste. Rejeitar troca de versão, chave e bytes alterados. Verificar que o executável final ignora o manifesto local.
@@ -20,7 +20,7 @@
 - [ ] Em Novo download teste Simples e Avançado, campos e alças. Rejeite valores inválidos, intervalos invertidos, vazios e fora da duração. Confira a duração e a identificação do trecho na fila.
 - [ ] Baixe trechos autorizados de áudio e vídeo com os dois métodos. Compare duração e início das faixas pelo FFprobe. Confira a reprodução, capa, nomes de arquivo e preservação de trechos diferentes.
 - [ ] Agende um trecho, reabra, inicie agora, pause e retome. Confira prioridade e teto global. Verifique que o arquivo inteiro não foi publicado.
-- [ ] Tente combinar legendas e recorte. Confira a restrição do modo Original e baixe uma mídia sem marcar recorte.
+- [ ] Confira legendas SRT e VTT nos modos Preciso e Rápido. Teste falas nas bordas e trechos sem falas. Verifique capa e sincronização do MKV 144p de 16:15 até 19:49 com metadados. Confira a restrição do modo Original e baixe uma mídia sem marcar recorte.
 
 ## Recursos da v0.9.6
 
@@ -62,7 +62,7 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.9.9
+## Prioridade e tempo de início na v0.9.10
 
 - [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.

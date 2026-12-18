@@ -3,15 +3,15 @@
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:YTM_DISPOSABLE_CI -ne '1') {throw 'This test requires a disposable GitHub-hosted runner'}
 $key = Join-Path $env:RUNNER_TEMP 'candidate.key'
-$setup = Get-Item 'artifacts/YT-Media-Downloader-0.9.9-candidate-windows-x64-setup.exe'
+$setup = Get-Item 'artifacts/YT-Media-Downloader-0.9.10-candidate-windows-x64-setup.exe'
 try {
-    & ./node_modules/.bin/tauri.cmd signer sign -f $key --app-version 0.9.9 $setup.FullName | Out-Null
+    & ./node_modules/.bin/tauri.cmd signer sign -f $key --app-version 0.9.10 $setup.FullName | Out-Null
     if ($LASTEXITCODE) {throw 'Signing failed'}
 } finally { Remove-Item -LiteralPath $key -Force }
-cargo run --locked --release --manifest-path packaging/verifier/Cargo.toml -- "$key.pub" $setup.FullName 0.9.9
+cargo run --locked --release --manifest-path packaging/verifier/Cargo.toml -- "$key.pub" $setup.FullName 0.9.10
 if ($LASTEXITCODE) {throw 'Candidate signature invalid'}
 $manifest = @{
-    version='0.9.9'
+    version='0.9.10'
     notes='Atualizações do aplicativo e do yt-dlp, verificação de assinaturas e recuperação do extrator.'
     platforms=@{'windows-x86_64'=@{
         url='https://localhost.invalid/update.exe'
@@ -24,7 +24,7 @@ $manifest | ConvertTo-Json -Depth 5 | Set-Content artifacts/latest.json -Encodin
 $config = 'src-tauri/tauri.conf.json'
 $original = Get-Content $config -Raw
 try {
-    $original.Replace('"version": "0.9.9"','"version": "0.9.9-rc.1"') | Set-Content $config -Encoding utf8NoBOM
+    $original.Replace('"version": "0.9.10"','"version": "0.9.10-rc.1"') | Set-Content $config -Encoding utf8NoBOM
     $env:YTM_QA_PUBKEY = (Get-Content "$key.pub" -Raw).Trim()
     cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
     if ($LASTEXITCODE) {throw 'RC build failed'}

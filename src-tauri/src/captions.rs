@@ -1,3 +1,4 @@
+mod trim;
 use crate::media::Media;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -11,6 +12,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+pub use trim::Window;
 
 #[derive(Clone, Serialize)]
 pub struct Language {

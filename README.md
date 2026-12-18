@@ -1,8 +1,13 @@
-# YT-Media-Downloader 0.9.9
+# YT-Media-Downloader 0.9.10
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Novidades da v0.9.9
+## Novidades da v0.9.10
+
+- Recortes MKV preservam a capa como anexo do contêiner. O app verifica as faixas e a duração antes de salvar o trecho.
+- Em **Novo download**, combine **Legendas** e **Recortar mídia**. O aplicativo ajusta os arquivos SRT e VTT ao trecho salvo, inclusive quando o modo Rápido conserva imagens do quadro-chave anterior. O vídeo continua disponível se faltar uma legenda. Confira o aviso em **Detalhes**.
+
+## Atualizações da v0.9.9
 
 - Em **Configurações → Atualizações**, consulte o aplicativo e o yt-dlp em separado. A verificação ao abrir pode ser desativada. A instalação exige confirmação. Mais tarde descarta a oferta atual e permite consultar de novo.
 - O extrator consulta a release estável do GitHub sem enviar a fila ou os links. Baixa o ZIP Windows x64, a lista de hashes e sua assinatura. Verifica a chave OpenPGP oficial fixada (AC0C BBE6 848D 6A87 3464 AF4E 57CF 6593 3B5A 7581), o SHA-256 e a versão informada pelo executável. A troca aguarda até dois minutos pela fila e pelas análises. Se necessário, pause ou tente mais tarde. A versão incluída continua disponível. Uma chave nova do projeto yt-dlp exige revisão e nova versão do aplicativo.
@@ -13,7 +18,7 @@
 
 ## Recursos da v0.9.7
 
-- Em **Novo download**, aguarde a prévia de um vídeo ou música com duração conhecida. Marque **Recortar mídia** e mova as duas alças ou informe início e fim em MM:SS ou HH:MM:SS. A duração indicada é a solicitada, em segundos inteiros. Desmarque legendas para evitar arquivos de texto fora de sincronia.
+- Em **Novo download**, aguarde a prévia de um vídeo ou música com duração conhecida. Marque **Recortar mídia** e mova as duas alças ou informe início e fim em MM:SS ou HH:MM:SS. A duração indicada é a solicitada, em segundos inteiros. Escolha legendas SRT ou VTT para acompanhar o trecho. A sincronização considera o quadro inicial efetivo no modo Rápido. Se faltar uma legenda ou não houver falas no trecho, confira o aviso em Detalhes.
 - **Preciso** recodifica para cortar próximo dos instantes pedidos. MP4 e MKV usam MPEG-4 Parte 2 e AAC, WebM usa VP9 e Opus. Codec, qualidade e tamanho podem mudar. Pequenas diferenças de duração dependem de quadros e pacotes.
 - **Rápido** copia os fluxos na etapa de corte. A conversão do formato selecionado ainda pode ser necessária. Vídeos podem incluir imagens anteriores ao início por causa dos quadros-chave. Para conteúdo sensível use Preciso e confira o resultado. Original e Original otimizado só permitem Rápido.
 - O yt-dlp baixa a mídia completa na pasta temporária da tarefa para preservar o limite global, a fila e a retomada. Reserve espaço para a fonte e o trecho. O FFmpeg faz o recorte e o FFprobe verifica a saída antes da publicação. A pasta temporária é removida após o sucesso. Remova uma tarefa malsucedida para eliminar os temporários. Os nomes distinguem os intervalos e métodos.
@@ -43,7 +48,7 @@
 
 Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização por playlist, artista ou álbum, opções de duplicatas e notificações opcionais pelo plugin oficial do Tauri 2. No instalador, a pasta de dados da versão anterior é preservada.
 
-## Desempenho na v0.9.9
+## Desempenho na v0.9.10
 
 - Ao revisar uma playlist, links colados ou um arquivo de texto, o aplicativo pode consultar no YouTube os formatos de até seis itens marcados por vez. Preserva os dois primeiros e dá preferência a escolhas individuais de qualidade, formato e itens remarcados. Voltar ou cancelar retira os pedidos da revisão. A consulta que a fila ainda precisar pode continuar. A mídia só começa a ser transferida após confirmação.
 - Na fila, abrir Detalhes ou o menu, ou manter o ponteiro sobre um cartão por 1,4 s, pode antecipar a análise de um item distante. A fila usa até dois candidatos extras e preserva os próximos da sequência. Se o tempo restante estimado chegar a 15 segundos, protege a próxima rodada de transferências. Os sinais ficam na memória por até 90 segundos e não alteram a ordem dos downloads. O modo incógnito fica fora dessa preparação.
