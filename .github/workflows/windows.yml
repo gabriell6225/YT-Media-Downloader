@@ -1,7 +1,7 @@
 name: Windows x64 candidate
 on:
   push:
-    branches: [main, candidate/v0.9.7]
+    branches: [main, candidate/v0.9.8]
   workflow_dispatch:
 
 permissions:
@@ -61,6 +61,12 @@ jobs:
       - name: Native backend, codecs, queue and Windows jobs
         id: tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol -- --include-ignored --nocapture --test-threads=1 2>&1 | Tee-Object artifacts/tests.log
+      - name: Ephemeral candidate signing identity
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'candidate.key'
+          & ./node_modules/.bin/tauri.cmd signer generate --ci -w $key | Out-Null
+          if ($LASTEXITCODE) {throw 'Key generation failed'}
+          "YTM_UPDATE_PUBKEY=$((Get-Content "$key.pub" -Raw).Trim())" | Add-Content $env:GITHUB_ENV
       - name: Tauri release and NSIS
         id: build
         run: npm run tauri build -- --ci --bundles nsis -- --locked 2>&1 | Tee-Object artifacts/build.log
@@ -72,6 +78,10 @@ jobs:
         id: portable
         timeout-minutes: 6
         run: ./packaging/portable.ps1 | Tee-Object artifacts/portable.log
+      - name: Signed update and NSIS upgrade
+        id: upgrade
+        timeout-minutes: 8
+        run: ./packaging/test-update.ps1 | Tee-Object artifacts/upgrade.log
       - name: Public CC BY video, no authentication
         id: external
         timeout-minutes: 4
@@ -84,10 +94,10 @@ jobs:
           New-Item -ItemType Directory -Force artifacts | Out-Null
           $report = "artifacts/report.md"
           Copy-Item PORTATIL.md,HOMOLOGACAO.md,PROMPT-DESEMPENHO.md artifacts/
-          "# v0.9.7 - Windows x64 - candidata a homologação manual" | Set-Content $report
+          "# v0.9.8 - Windows x64 - candidata a homologação manual" | Set-Content $report
           "Commit $env:GITHUB_SHA - $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" | Add-Content $report
           $results = $env:OUTCOMES | ConvertFrom-Json -AsHashtable
-          foreach ($id in 'host','frontend','tools','startup','fmt','check','lint','tests','build','install','portable','external') {
+          foreach ($id in 'host','frontend','tools','startup','fmt','check','lint','tests','build','install','portable','upgrade','external') {
             $status = switch ($results[$id].outcome) {
               'success' {'APROVADO'}
               'failure' {'REPROVADO'}
@@ -107,7 +117,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: YT-Media-Downloader-0.9.7-candidate-windows-x64
+          name: YT-Media-Downloader-0.9.8-candidate-windows-x64
           path: artifacts/
           if-no-files-found: error
           retention-days: 14

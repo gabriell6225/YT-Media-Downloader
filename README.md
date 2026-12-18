@@ -1,8 +1,16 @@
-# YT-Media-Downloader 0.9.7
+# YT-Media-Downloader 0.9.8
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Novidades da v0.9.7
+## Novidades da v0.9.8
+
+- Em **Configurações → Atualizações**, consulte o aplicativo e o yt-dlp em separado. A verificação ao abrir pode ser desativada. A instalação exige confirmação. Mais tarde descarta a oferta atual e permite consultar de novo.
+- O extrator consulta a release estável do GitHub sem enviar a fila ou os links. Baixa o ZIP Windows x64, a lista de hashes e sua assinatura. Verifica a chave OpenPGP oficial fixada (AC0C BBE6 848D 6A87 3464 AF4E 57CF 6593 3B5A 7581), o SHA-256 e a versão informada pelo executável. A troca aguarda até dois minutos pela fila e pelas análises. Se necessário, pause ou tente mais tarde. A versão incluída continua disponível. Uma chave nova do projeto yt-dlp exige revisão e nova versão do aplicativo.
+- O atualizador oficial do Tauri valida a assinatura e a versão declarada no instalador. O app instalado salva a fila antes da troca. Itens incógnitos precisam ser removidos antes da reinicialização. A edição portátil verifica o instalador, mas a substituição do ZIP é manual.
+- Cada execução candidata gera uma chave de teste temporária. O canal privado usa os arquivos latest.json e update.exe em Updates dentro de Data (portátil) ou em %LOCALAPPDATA%\com.ytmedia.downloader\Updates (instalado). O arquivo update.exe é uma cópia do instalador NSIS da mesma execução. O qa-client.exe serve exclusivamente para testar a oferta da v0.9.8 a partir de 0.9.8-rc.1 em ambiente isolado. Esses artefatos não formam um canal permanente.
+- Para distribuição contínua, compile com YTM_UPDATE_PUBKEY (chave pública do Tauri) e YTM_UPDATE_URL (manifesto HTTPS). Guarde a chave privada fora do app e assine cada NSIS com tauri signer sign --app-version e a versão correspondente. Publique o manifesto com version, notes e platforms.windows-x86_64 contendo url HTTPS e signature. A chave descartável do CI não serve para lançamentos. A assinatura do atualizador é independente do Authenticode do Windows.
+
+## Recursos da v0.9.7
 
 - Em **Novo download**, aguarde a prévia de um vídeo ou música com duração conhecida. Marque **Recortar mídia** e mova as duas alças ou informe início e fim em MM:SS ou HH:MM:SS. A duração indicada é a solicitada, em segundos inteiros. Desmarque legendas para evitar arquivos de texto fora de sincronia.
 - **Preciso** recodifica para cortar próximo dos instantes pedidos. MP4 e MKV usam MPEG-4 Parte 2 e AAC, WebM usa VP9 e Opus. Codec, qualidade e tamanho podem mudar. Pequenas diferenças de duração dependem de quadros e pacotes.
@@ -34,7 +42,7 @@
 
 Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização por playlist, artista ou álbum, opções de duplicatas e notificações opcionais pelo plugin oficial do Tauri 2. No instalador, a pasta de dados da versão anterior é preservada.
 
-## Desempenho na v0.9.7
+## Desempenho na v0.9.8
 
 - Ao revisar uma playlist, links colados ou um arquivo de texto, o aplicativo pode consultar no YouTube os formatos de até seis itens marcados por vez. Preserva os dois primeiros e dá preferência a escolhas individuais de qualidade, formato e itens remarcados. Voltar ou cancelar retira os pedidos da revisão. A consulta que a fila ainda precisar pode continuar. A mídia só começa a ser transferida após confirmação.
 - Na fila, abrir Detalhes ou o menu, ou manter o ponteiro sobre um cartão por 1,4 s, pode antecipar a análise de um item distante. A fila usa até dois candidatos extras e preserva os próximos da sequência. Se o tempo restante estimado chegar a 15 segundos, protege a próxima rodada de transferências. Os sinais ficam na memória por até 90 segundos e não alteram a ordem dos downloads. O modo incógnito fica fora dessa preparação.

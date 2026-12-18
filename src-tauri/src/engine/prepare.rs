@@ -48,7 +48,7 @@ pub(super) struct Pool {
 }
 
 impl Pool {
-    #[cfg(test)]
+    #[cfg(any(windows, test))]
     pub(super) fn idle(&self) -> bool {
         self.jobs.is_empty()
     }

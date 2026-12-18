@@ -192,6 +192,10 @@ impl Probe {
             recent.pop_back();
         }
     }
+    #[cfg(any(windows, test))]
+    pub fn clear(&self) {
+        self.recent.lock().unwrap().clear();
+    }
     pub fn invalidate(&self, url: &str) {
         self.recent.lock().unwrap().retain(|r| r.url != url);
     }
@@ -262,7 +266,10 @@ impl Probe {
             return Ok(hit);
         }
         let playlist = url.contains("/playlist?");
-        let mut cmd = Command::new(tools.join("yt-dlp.exe"));
+        let _access = crate::engine::ANALYSIS
+            .try_read()
+            .map_err(|_| "Atualização em andamento. Tente novamente.")?;
+        let mut cmd = Command::new(crate::extractor_path(tools));
         cmd.current_dir(tools)
             .env("DENO_NO_UPDATE_CHECK", "1")
             .creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW)

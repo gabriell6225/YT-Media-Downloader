@@ -35,6 +35,7 @@ interface Settings {
   theme: string;
   accent: string;
   watchClipboard: boolean;
+  autoUpdates: boolean;
   version: number;
   advanced: boolean;
   sound: boolean;
@@ -55,6 +56,7 @@ let factory: Settings = {
   theme: "",
   accent: "",
   watchClipboard: false,
+  autoUpdates: true,
   version: 2,
   advanced: false,
   sound: false,
@@ -168,6 +170,7 @@ function populate(p: Settings) {
   pattern.value = p.pattern ?? "";
   example();
   clipboard.checked = !!p.watchClipboard;
+  id<HTMLInputElement>("autoUpdates").checked = p.autoUpdates;
   kind.selectedIndex = Number(p.sound);
   video.value = p.video;
   quality.value = p.quality;
@@ -193,6 +196,7 @@ function draft(): Settings {
     accent: accent.value,
     pattern: pattern.value.trim(),
     watchClipboard: clipboard.checked,
+    autoUpdates: id<HTMLInputElement>("autoUpdates").checked,
     advanced: advanced.getAttribute("aria-pressed") === "true",
     sound: kind.selectedIndex === 1,
     video: video.value,

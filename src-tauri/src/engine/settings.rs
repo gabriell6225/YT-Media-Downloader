@@ -9,6 +9,8 @@ pub struct Settings {
     pub(super) pattern: String,
     #[serde(default)]
     watch_clipboard: bool,
+    #[serde(default = "enabled")]
+    auto_updates: bool,
     #[serde(default)]
     theme: String,
     #[serde(default)]
@@ -32,6 +34,9 @@ pub struct Settings {
     pub(super) folder: PathBuf,
     pub(super) audio_folder: Option<PathBuf>,
 }
+fn enabled() -> bool {
+    true
+}
 fn parallel_default() -> usize {
     2
 }
@@ -48,6 +53,7 @@ impl Settings {
             version: 2,
             pattern: String::new(),
             watch_clipboard: false,
+            auto_updates: true,
             theme: String::new(),
             accent: String::new(),
             advanced: false,

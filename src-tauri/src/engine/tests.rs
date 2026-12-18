@@ -1688,3 +1688,25 @@ fn clip_video_audio_sync_and_publication() {
     q.shutdown();
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn activation_waits_and_keeps_paused_item() {
+    let dir = temp();
+    let q = Queue::restore(tools(), dir.clone(), dir.clone()).unwrap();
+    let id = q
+        .enqueue(
+            vec![BatchItem::single(request())],
+            false,
+            Conflict::Ask,
+            Some(4102444800000),
+        )
+        .unwrap()[0];
+    q.tasks.lock().unwrap()[0].media.state = Status::Active;
+    assert!(q.when_idle(false, || Ok(true)).unwrap().is_none());
+    q.tasks.lock().unwrap()[0].media.state = Status::Paused;
+    assert_eq!(q.when_idle(true, || Ok(42)).unwrap(), Some(42));
+    let next = Queue::restore(tools(), dir.clone(), dir.clone()).unwrap();
+    assert_eq!(next.list()[0].id, id);
+    assert_eq!(next.list()[0].state, Status::Paused);
+    fs::remove_dir_all(dir).unwrap()
+}

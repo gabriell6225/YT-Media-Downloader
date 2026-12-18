@@ -1,4 +1,4 @@
-YT-Media-Downloader 0.9.7
+YT-Media-Downloader 0.9.8
 The following independent applications are distributed without changes.
 
 yt-dlp 2026.12.06 Windows x64
@@ -27,3 +27,7 @@ digests are listed in packaging/prepare-tools.ps1 and packaging/tools.sha256.
 yt-dlp source: https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.12.06.tar.gz
 yt-dlp dependencies: https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/README.md#licensing
 WebView2 SDK: https://www.nuget.org/packages/Microsoft.Web.WebView2
+
+Update verification uses Tauri Plugin Updater (MIT or Apache-2.0), rPGP (MIT or Apache-2.0),
+RustCrypto SHA-2 (MIT or Apache-2.0) and zip-rs (MIT).
+yt-dlp public key source https://github.com/yt-dlp/yt-dlp/blob/master/public.key

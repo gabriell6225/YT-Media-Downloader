@@ -38,8 +38,10 @@ try {
         if (!$app.WaitForExit(10000)) { $app.Kill($true); throw 'App did not close' }
     }
 }
-$name = 'YT-Media-Downloader-0.9.7-candidate-windows-x64-setup.exe'
+$name = 'YT-Media-Downloader-0.9.8-candidate-windows-x64-setup.exe'
 Copy-Item $setup[0].FullName "artifacts/$name"
 $hash = (Get-FileHash "artifacts/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
 "Installer $($setup[0].Length) bytes SHA256 $hash"
+$dest | Set-Content "$env:RUNNER_TEMP/ytm-install.txt"
+(Get-FileHash -LiteralPath $exe).Hash | Set-Content "$env:RUNNER_TEMP/ytm-final.txt"
