@@ -75,6 +75,7 @@ impl Queue {
             if m.state == Status::Active {
                 m.state = Status::Paused;
             }
+            m.error = m.error.as_deref().map(crate::media::diagnostic);
             m.speed = 0.;
             m.eta = None;
         }
@@ -237,6 +238,13 @@ impl Queue {
                         }
                     }
                 };
+                let mut index = q.audio_index();
+                if !index.0.is_empty() {
+                    for file in index.0.values_mut().flatten() {
+                        rebase(file)
+                    }
+                    write(&dir.join("audio-index.json"), &serde_json::to_vec(&index)?)?;
+                }
                 let mut prefs = q.settings.lock().unwrap();
                 rebase(&mut prefs.folder);
                 if let Some(folder) = &mut prefs.audio_folder {

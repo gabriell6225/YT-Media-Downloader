@@ -1,7 +1,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import { allowAlerts } from "./notifications";
-export const audio = ["MP3", "Opus", "AAC", "OGG Vorbis", "Original"];
+export const audio = [
+  "MP3",
+  "Opus",
+  "AAC",
+  "OGG Vorbis",
+  "Original",
+  "Original otimizado",
+];
 export const rates = ["320 kbps", "256 kbps", "192 kbps", "128 kbps"];
 export function choices(
   el: HTMLSelectElement,
@@ -121,7 +128,7 @@ separate.onchange = () => {
   music.hidden = !separate.checked;
 };
 sound.onchange = () => {
-  rate.disabled = sound.value === "Original";
+  rate.disabled = sound.value.startsWith("Original");
 };
 function shares() {
   const count = Number(parallel.value),
@@ -166,7 +173,7 @@ function populate(p: Settings) {
   quality.value = p.quality;
   choices(sound, audio, p.audio);
   choices(rate, rates, p.bitrate);
-  rate.disabled = p.audio === "Original";
+  rate.disabled = p.audio.startsWith("Original");
   limit.value = p.bandwidth ? String(p.bandwidth / 125000) : "";
   parallel.value = String(p.parallel);
   metadata.checked = p.metadata;
@@ -302,11 +309,14 @@ const fields: Record<string, string> = {
   posicao: "01",
   artista: "Aurora",
   album: "Amanhecer",
+  id: "abcdefghijk",
+  taxa: "192 kbps",
+  resolucao: "1080p",
 };
 function example() {
   const input = pattern.value.trim();
   const text = input.replace(
-    /\{(titulo|posicao|artista|album)\}/g,
+    /\{(titulo|posicao|artista|album|id|taxa|resolucao)\}/g,
     (_, key) => fields[key],
   );
   const invalid = input && (input === text || /[{}<>:"/\\|?*]/.test(text));

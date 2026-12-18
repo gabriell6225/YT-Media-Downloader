@@ -71,7 +71,7 @@ export function setupTracks(
       format: output.value,
       quality: video
         ? video.height + "p"
-        : output.value === "Original"
+        : output.value.startsWith("Original")
           ? "Original"
           : rate.value,
     };
@@ -86,8 +86,10 @@ export function setupTracks(
         size(selected.reduce((n, t) => n + t.bytes!, 0) / 1e6);
     const detail =
       mode === 2
-        ? output.value === "Original"
-          ? "Sem conversão"
+        ? output.value.startsWith("Original")
+          ? output.value === "Original otimizado"
+            ? "Cópia sem recodificação · WebM Opus → .opus · Dados opcionais"
+            : "Sem conversão"
           : "Taxa alvo de " + rate.value
         : mode === 1
           ? "Sem áudio"
@@ -107,7 +109,7 @@ export function setupTracks(
     ]
       .filter(Boolean)
       .join(" · ");
-    get("convert").hidden = mode !== 2 || output.value === "Original";
+    get("convert").hidden = mode !== 2 || output.value.startsWith("Original");
   }
   function containers() {
     const a = audioTrack();

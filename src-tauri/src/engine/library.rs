@@ -163,7 +163,7 @@ impl Index {
         let exts: &[&str] = match r.format.as_str() {
             "AAC" => &["m4a", "aac"],
             "OGG Vorbis" => &["ogg"],
-            "Original" => &["webm", "m4a", "opus", "ogg", "mp3", "aac"],
+            "Original otimizado" | "Original" => &["webm", "m4a", "opus", "ogg", "mp3", "aac"],
             "MP4" => &["mp4"],
             "MKV" => &["mkv"],
             "WEBM" => &["webm"],
@@ -228,7 +228,15 @@ pub fn publish(
     Err(io::Error::other("Muitas cópias com o mesmo nome."))
 }
 
-const FIELDS: [&str; 4] = ["{titulo}", "{artista}", "{album}", "{posicao}"];
+const FIELDS: [&str; 7] = [
+    "{id}",
+    "{taxa}",
+    "{resolucao}",
+    "{titulo}",
+    "{artista}",
+    "{album}",
+    "{posicao}",
+];
 pub(super) fn valid_pattern(pattern: &str) -> bool {
     if pattern.is_empty() {
         return true;
@@ -249,6 +257,9 @@ pub(super) fn filename(pattern: &str, position: usize, data: &serde_json::Value)
     let field = |k: &str| data[k].as_str().map(str::trim).filter(|v| !v.is_empty());
     let number = format!("{position:02}");
     let values = [
+        field("id").unwrap_or(""),
+        field("rate").unwrap_or(""),
+        field("resolution").unwrap_or(""),
         field("title").unwrap_or("Sem título"),
         field("artist")
             .or_else(|| field("channel"))
@@ -267,4 +278,52 @@ pub(super) fn filename(pattern: &str, position: usize, data: &serde_json::Value)
     }
     out.push_str(rest);
     Some(safe_name(&out, 100))
+}
+
+// Clean audio filenames omit the source ID. Keep an independent local index
+// across history clears and verify the file still exists before prompting.
+#[derive(Default, Clone, serde::Serialize, Deserialize)]
+pub(super) struct AudioIndex(pub(super) std::collections::BTreeMap<String, Vec<PathBuf>>);
+impl AudioIndex {
+    fn key(request: &Request) -> String {
+        format!(
+            "{}|{}|{}",
+            request
+                .url
+                .split_once("?v=")
+                .map_or(request.url.as_str(), |(_, id)| id),
+            request.format,
+            request.label()
+        )
+    }
+    pub(super) fn conflict(&self, r: &Request, root: &Path) -> bool {
+        r.audio()
+            && !r.private
+            && self
+                .0
+                .get(&Self::key(r))
+                .is_some_and(|paths| paths.iter().any(|p| p.starts_with(root) && p.is_file()))
+    }
+}
+impl Queue {
+    pub(super) fn audio_index(&self) -> AudioIndex {
+        self.store
+            .as_ref()
+            .and_then(|p| fs::read(p.with_file_name("audio-index.json")).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| self.audio_files.lock().unwrap().clone())
+    }
+    pub(super) fn remember_audio(&self, r: &Request, file: &Path) {
+        let _disk = self.disk.lock().unwrap();
+        let mut index = self.audio_index();
+        let paths = index.0.entry(AudioIndex::key(r)).or_default();
+        paths.retain(|p| p != file && p.is_file());
+        paths.push(file.into());
+        if let Some(p) = &self.store {
+            if let Ok(bytes) = serde_json::to_vec(&index) {
+                let _ = storage::write(&p.with_file_name("audio-index.json"), &bytes);
+            }
+        }
+        *self.audio_files.lock().unwrap() = index;
+    }
 }

@@ -2,6 +2,8 @@ mod bandwidth;
 mod prepare;
 pub use prepare::{Candidate, Interest};
 mod library;
+mod music;
+pub use music::Album;
 mod settings;
 mod statistics;
 mod storage;
@@ -57,6 +59,8 @@ struct Task {
 #[serde(deny_unknown_fields)]
 pub struct BatchItem {
     #[serde(default)]
+    album: Option<Album>,
+    #[serde(default)]
     position: usize,
     request: Request,
     title: String,
@@ -68,6 +72,7 @@ impl BatchItem {
         Self {
             request,
             title: String::new(),
+            album: None,
             position: 1,
             playlist: String::new(),
         }
@@ -76,6 +81,8 @@ impl BatchItem {
 
 #[derive(Clone)]
 pub struct Queue {
+    artwork: Arc<Mutex<music::Artwork>>,
+    audio_files: Arc<Mutex<library::AudioIndex>>,
     pub(crate) tools: PathBuf,
     #[cfg(test)]
     folder: PathBuf,
@@ -101,6 +108,8 @@ impl Queue {
     pub fn new(tools: PathBuf, folder: PathBuf) -> Self {
         Self {
             tools,
+            artwork: Default::default(),
+            audio_files: Default::default(),
             #[cfg(test)]
             folder: folder.clone(),
             picked: Default::default(),
@@ -172,6 +181,7 @@ impl Queue {
         }
         let mut tasks = self.tasks.lock().unwrap().clone();
         let mut index = library::Index::default();
+        let audio = self.audio_index();
         let mut accepted = vec![];
         let mut duplicates = vec![];
         for (i, mut item) in items.into_iter().enumerate() {
@@ -183,7 +193,8 @@ impl Queue {
                 .clone()
                 .unwrap_or_else(|| settings.destination(item.request.audio()));
             if !matches!(policy, Conflict::Copy)
-                && (index.conflict(&item.request, &dest, &tasks, settings.organization)
+                && (audio.conflict(&item.request, &dest)
+                    || index.conflict(&item.request, &dest, &tasks, settings.organization)
                     || accepted
                         .iter()
                         .any(|prior: &BatchItem| prior.request == item.request))
@@ -279,6 +290,12 @@ impl Queue {
         let mut media = Media::new(id, request);
         media.destination = folder;
         media.position = item.position;
+        media.album = item.album.filter(|a| {
+            a.total >= item.position
+                && a.total <= 10000
+                && a.name.len() <= 1024
+                && a.artist.len() <= 1024
+        });
         media.playlist = item.playlist.chars().take(300).collect();
         media.metadata = metadata && media.request.format != "Original";
         if !item.title.is_empty() {
@@ -646,9 +663,9 @@ impl Queue {
                             }
                             other => {
                                 t.media.state = Status::Error;
-                                t.media.error = Some(
-                                    other.err().unwrap_or("Nenhum arquivo foi gerado.".into()),
-                                );
+                                t.media.error = Some(crate::media::diagnostic(
+                                    &other.err().unwrap_or("Nenhum arquivo foi gerado.".into()),
+                                ));
                             }
                         }
                     }
@@ -755,14 +772,11 @@ impl Queue {
         let tasks = self.tasks.clone();
         let id = m.id;
         let trace = relay.trace.clone();
-        let organization = m.organization;
-        let playlist = m.playlist.clone();
-        let pattern = m.pattern.clone();
-        let position = m.position;
+
         let output = thread::spawn(move || {
             let mut completed = None;
-            let mut group = None;
-            let mut stem = None;
+
+            let mut tags = serde_json::Value::Null;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let line = match line.strip_prefix("YTM|") {
                     Some(event) => event,
@@ -773,8 +787,7 @@ impl Queue {
                 if let Some(json) = line.strip_prefix('M') {
                     trace.formats(received);
                     if let Ok(data) = serde_json::from_str(json) {
-                        group = library::group_name(organization, &playlist, &data);
-                        stem = library::filename(&pattern, position, &data);
+                        tags = data;
                     }
                 }
                 // The destination may be a slow disk. Stat the file before locking the queue.
@@ -810,7 +823,7 @@ impl Queue {
                     }
                 }
             }
-            (completed, group, stem)
+            (completed, tags)
         });
         let result = loop {
             if cancel.load(Ordering::Acquire) {
@@ -832,7 +845,7 @@ impl Queue {
         // A descendant holding a pipe must not keep the worker blocked.
         #[cfg(windows)]
         drop(job);
-        let (completed, group, stem) = output.join().map_err(|_| "Falha ao ler a saída.")?;
+        let (completed, tags) = output.join().map_err(|_| "Falha ao ler a saída.")?;
         let err = errors.join().unwrap_or_default();
         let status = result.map_err(|e| e.to_string())?;
         if status.success() {
@@ -857,14 +870,42 @@ impl Queue {
                 if cancel.load(Ordering::Acquire) {
                     return Err("Cancelado.".into());
                 }
+                let mut tags = tags;
+                let stem = music::name(m, &mut tags);
+                let group = library::group_name(m.organization, &m.playlist, &tags);
+                if m.metadata && m.album.is_some() && m.request.audio() {
+                    music::share_artwork(&self.artwork, m, &work.join("cover.jpg"));
+                }
+                let original = std::path::Path::new(&path);
+                if original.parent() != Some(work)
+                    || !original
+                        .symlink_metadata()
+                        .is_ok_and(|v| v.is_file() && !library::linked(&v))
+                {
+                    return Err("Saída inesperada do yt-dlp.".into());
+                }
+                let mut warning = String::new();
+                let output =
+                    music::finish(&self.tools, m, original, &tags, cancel).unwrap_or_else(|_| {
+                        warning =
+                            "Otimização ou metadados incompatíveis. Arquivo preservado.".into();
+                        original.to_owned()
+                    });
+                if cancel.load(Ordering::Acquire) {
+                    return Err("Cancelado.".into());
+                }
+                let bytes = output.metadata().map(|m| m.len()).unwrap_or(bytes);
                 let target = library::publish(
                     &m.destination,
                     work,
-                    std::path::Path::new(&path),
+                    &output,
                     group.as_deref(),
                     stem.as_deref(),
                 )
                 .map_err(|e| format!("Não foi possível salvar a mídia. {e}"))?;
+                if m.request.audio() && !m.request.private {
+                    self.remember_audio(&m.request, &target);
+                }
                 let mut missing = Vec::new();
                 let mut files = Vec::new();
                 for (lang, file) in captions {
@@ -888,6 +929,7 @@ impl Queue {
                     .find(|t| t.media.id == id)
                 {
                     t.media.files.extend(files);
+                    t.media.audio_warning = warning;
                     if !missing.is_empty() {
                         t.media.caption_warning = format!(
                             "Legendas indisponíveis ou com erro · {}",

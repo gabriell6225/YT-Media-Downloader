@@ -93,7 +93,7 @@ impl Request {
         {
             return Err("Seleção de faixas inválida.".into());
         }
-        if self.format == "Original" {
+        if matches!(self.format.as_str(), "Original" | "Original otimizado") {
             return if self.quality == "Original" {
                 Ok(self)
             } else {
@@ -116,7 +116,7 @@ impl Request {
     pub fn audio(&self) -> bool {
         matches!(
             self.format.as_str(),
-            "Original" | "MP3" | "AAC" | "Opus" | "OGG Vorbis"
+            "Original otimizado" | "Original" | "MP3" | "AAC" | "Opus" | "OGG Vorbis"
         )
     }
     pub fn height(&self) -> Option<u32> {
@@ -157,7 +157,7 @@ impl Request {
             .arg("--ffmpeg-location").arg(tools)
             .arg("-P").arg(work).arg("-P").arg(format!("temp:{}",work.display()))
             .arg("-o").arg(format!("%(title).100s [%(id)s] [{label}].%(ext)s"))
-            .args(["--print","before_dl:YTM|M%(.{title,channel,uploader,artist,album,id,duration_string,playlist_index,playlist_count})j",
+            .args(["--print","before_dl:YTM|M%(.{title,track,artists,channel,uploader,artist,album,album_artist,album_artists,track_number,track_count,disc_number,disc_count,release_date,release_year,upload_date,genre,genres,acodec,abr,id,duration_string,playlist_index,playlist_count})j",
                    "--print","post_process:YTM|P%(id)j","--print","after_move:YTM|F%(filepath)j",
                    "--progress","--progress-delta","0.4","--progress-template",
                    "download:YTM|D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
@@ -168,7 +168,15 @@ impl Request {
             // --print implies quiet. Keep site-requested sleep notices on stdout.
             cmd.arg("--no-quiet");
         }
-        if metadata && self.format != "Original" {
+        if metadata && self.audio() && self.format != "Original" {
+            cmd.args([
+                "--write-thumbnail",
+                "--convert-thumbnails",
+                "jpg",
+                "-o",
+                "thumbnail:cover.%(ext)s",
+            ]);
+        } else if metadata && self.format != "Original" {
             cmd.arg("--embed-metadata");
             if self.format != "WEBM" {
                 cmd.args(["--embed-thumbnail", "--convert-thumbnails", "jpg"]);
@@ -176,7 +184,7 @@ impl Request {
         } else {
             cmd.args(["--no-embed-metadata", "--no-embed-thumbnail"]);
         }
-        if self.format == "Original" {
+        if matches!(self.format.as_str(), "Original" | "Original otimizado") {
             cmd.args(["-f", exact.as_deref().unwrap_or("ba")]);
         } else if self.audio() {
             let codec = match self.format.as_str() {
@@ -305,6 +313,10 @@ pub struct Timing {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Media {
     #[serde(default)]
+    pub album: Option<crate::engine::Album>,
+    #[serde(default)]
+    pub audio_warning: String,
+    #[serde(default)]
     pub finished_at: u64,
     #[serde(default)]
     pub pattern: String,
@@ -361,6 +373,8 @@ impl Media {
         Self {
             id,
             batch_id: id,
+            album: None,
+            audio_warning: String::new(),
             finished_at: 0,
             pattern: String::new(),
             position: 1,
@@ -519,5 +533,54 @@ mod tests {
         m.update("P");
         assert_eq!(m.speed, 0.);
         assert_eq!(m.title, "Teste");
+    }
+}
+
+// Keep the diagnostic prefix, never a URL, local path, command or authentication tail.
+pub fn diagnostic(reason: &str) -> String {
+    let mut parts = Vec::new();
+    for word in reason.split_whitespace() {
+        let lower = word.to_ascii_lowercase();
+        if word.contains(['/', '\\', '@', '=', '?', '&'])
+            || word.len() > 90
+            || [
+                "cookie",
+                "password",
+                "authorization",
+                "token",
+                "bearer",
+                "secret",
+                "credential",
+                "api-key",
+                "apikey",
+                "proxy",
+                "signature",
+                "session",
+                "header",
+            ]
+            .iter()
+            .any(|key| lower.contains(key))
+        {
+            parts.push("[oculto]");
+            break;
+        }
+        parts.push(word);
+    }
+    parts.join(" ").chars().take(480).collect()
+}
+#[test]
+fn diagnostic_omits_secrets() {
+    let clean = "ERROR: [youtube] 00000000000: This video is unavailable";
+    assert_eq!(diagnostic(clean), clean);
+    for tail in [
+        "Authorization: Bearer secret",
+        "https://host/?key=secret",
+        "C:\\private\\secret",
+        "cookies secret",
+    ] {
+        assert_eq!(
+            diagnostic(&format!("{clean} {tail}")),
+            format!("{clean} [oculto]")
+        );
     }
 }
