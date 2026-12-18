@@ -67,11 +67,21 @@ impl Clip {
         let output = input.with_file_name(format!("clip.{ext}"));
         let length = self.end - self.start;
         let mut cmd = Command::new(tools.join("ffmpeg.exe"));
-        cmd.args(["-nostdin", "-v", "error", "-y", "-ss"])
-            .arg(self.start.to_string())
-            .arg("-i")
-            .arg(input)
-            .arg("-t")
+        cmd.args(["-nostdin", "-v", "error", "-y"]);
+        // Input seeking with stream copy retains packets back to the previous
+        // WebM cluster. Audio can discard them without waiting for a keyframe.
+        if r.audio() && !self.precise {
+            cmd.arg("-i")
+                .arg(input)
+                .arg("-ss")
+                .arg(self.start.to_string());
+        } else {
+            cmd.arg("-ss")
+                .arg(self.start.to_string())
+                .arg("-i")
+                .arg(input);
+        }
+        cmd.arg("-t")
             .arg(length.to_string())
             .args(["-map_chapters", "-1", "-map_metadata", "0"]);
         if r.audio() {
@@ -127,7 +137,7 @@ impl Clip {
         let after = probe(tools, &output, cancel)?;
         if (r.audio() && !after.audio)
             || (!r.audio() && (!after.video || before.audio != after.audio))
-            || (self.precise && (after.duration - length as f64).abs() > 0.55)
+            || ((self.precise || r.audio()) && (after.duration - length as f64).abs() > 0.55)
         {
             return Err("Falha no recorte. Duração ou faixas inesperadas.".into());
         }
