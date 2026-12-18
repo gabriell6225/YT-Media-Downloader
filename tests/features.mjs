@@ -76,3 +76,25 @@ test("Empty clipboard starts monitoring, a busy one keeps the privacy baseline p
     false,
   );
 });
+import { failure } from "../src/errors.ts";
+test("Public summaries classify confirmed errors without technical data", () => {
+  for (const [reason, expected] of [
+    ["This video is unavailable", "Vídeo indisponível"],
+    ["Private video. Sign in", "Vídeo privado"],
+    ["Sign in to confirm", "Autenticação necessária"],
+    ["Requested format is not available", "Formato indisponível"],
+    ["Connection reset", "Falha de conexão"],
+    ["HTTP 403", "Não foi possível concluir o download."],
+  ]) {
+    const [title, tip] = failure("ERROR: [youtube] 00000000000: " + reason);
+    assert.equal(title, expected);
+    assert.ok(!tip.includes("000000"));
+  }
+});
+test("Original otimizado uses the source quality", () => {
+  const { items } = prepare(
+    expand("https://music.youtube.com/watch?v=abcdefghijk"),
+    { audio: "Original otimizado", bitrate: "192 kbps" },
+  );
+  assert.equal(requests(items, false)[0].request.quality, "Original");
+});

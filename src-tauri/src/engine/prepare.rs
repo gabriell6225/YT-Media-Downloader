@@ -351,14 +351,14 @@ impl Queue {
                     t.media.finished_at = statistics::now();
                     t.media.state = Status::Error;
                     t.media.priority = false;
-                    t.media.error = Some(if job.timeout {
+                    t.media.error = Some(crate::media::diagnostic(&if job.timeout {
                         "A consulta excedeu 45 s. Tente novamente.".into()
                     } else {
                         result
                             .clone()
                             .err()
                             .unwrap_or_else(|| "A análise expirou. Tente novamente.".into())
-                    });
+                    }));
                     t.media.timing.get_or_insert_default().lookup_ms =
                         Some(elapsed.as_millis() as u64);
                 }

@@ -534,6 +534,7 @@ fn batch_rolls_back_and_preserves_individual_quality() {
         req.url = url.into();
         req.quality = quality.into();
         BatchItem {
+            album: None,
             position: 0,
             playlist: String::new(),
             request: req,
@@ -856,6 +857,7 @@ fn batch50() -> Vec<BatchItem> {
             r.url = format!("https://youtu.be/{i:011}");
             r.private = i == 4;
             BatchItem {
+                album: None,
                 position: 0,
                 playlist: String::new(),
                 request: r,
@@ -1089,6 +1091,7 @@ fn confirmation_joins_review_and_observes_actual_site_wait() {
     assert!(q.list().is_empty());
     q.add_batch(
         vec![BatchItem {
+            album: None,
             position: 0,
             playlist: String::new(),
             request: r,
@@ -1270,8 +1273,9 @@ fn album_skip_copy_and_disk_detection() {
     assert!(q.add(request()).unwrap_err().starts_with("DUPLICATE|"));
     q.submit(vec![item()], false, Conflict::Copy).unwrap();
     wait_until(|| q.list()[0].state == Status::Done);
-    assert!(q.list()[0].file.as_ref().unwrap().ends_with("(2).mp3"));
+    assert!(q.list()[0].file.as_ref().unwrap().ends_with("(3).mp3"));
     assert!(PathBuf::from(first).is_file());
+    assert!(q.folder.join("Disco _ 1").join("Teste (2).mp3").is_file());
     fs::remove_dir_all(q.folder).unwrap();
 }
 
@@ -1350,5 +1354,114 @@ fn captions_and_stats() {
     q.statistics(true).unwrap();
     assert!(q.statistics(false).unwrap().is_empty());
     q.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore]
+fn optimized_album_tags_and_packets() {
+    use std::process::Command;
+    let q = fixture(false);
+    let root = q.folder.clone();
+    let input = root.join("song.webm");
+    let cover = root.join("test.jpg");
+    let ff = || Command::new(q.tools.join("ffmpeg.exe"));
+    assert!(ff()
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=3",
+            "-c:a",
+            "libopus"
+        ])
+        .arg(&input)
+        .status()
+        .unwrap()
+        .success());
+    assert!(ff()
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=960x960",
+            "-frames:v",
+            "1",
+            "-threads",
+            "1"
+        ])
+        .arg(&cover)
+        .status()
+        .unwrap()
+        .success());
+    let data = serde_json::json!({"id":"abcdefghijk","title":"Artist - Song 1984","track":"Song 1984","artist":"Artist, Guest","release_date":"20250527","album":"Sound","extractor":"generic","extractor_key":"Generic","webpage_url":"https://youtu.be/abcdefghijk","thumbnails":[{"url":url::Url::from_file_path(cover).unwrap().as_str()}],"formats":[{"format_id":"251","ext":"webm","acodec":"opus","vcodec":"none","url":url::Url::from_file_path(&input).unwrap().as_str()}]});
+    fs::write(root.join("fixture.json"), data.to_string()).unwrap();
+    let probe = |file: &PathBuf, args: &[&str]| {
+        let p = Command::new(q.tools.join("ffprobe.exe"))
+            .args(["-v", "error"])
+            .args(args)
+            .arg(file)
+            .output()
+            .unwrap();
+        assert!(p.status.success());
+        String::from_utf8(p.stdout).unwrap()
+    };
+    let packets = |file: &PathBuf| {
+        probe(
+            file,
+            &[
+                "-select_streams",
+                "a:0",
+                "-show_packets",
+                "-show_data_hash",
+                "sha256",
+                "-show_entries",
+                "packet=data_hash",
+            ],
+        )
+        .lines()
+        .filter(|s| s.contains("SHA256:"))
+        .collect::<String>()
+    };
+    for enabled in [false, true] {
+        q.settings.lock().unwrap().metadata = enabled;
+        let mut r = request();
+        r.format = "Original otimizado".into();
+        r.quality = "Original".into();
+        let mut item = BatchItem::single(r);
+        item.position = 10;
+        item.album = Some(Album {
+            name: "Sound".into(),
+            total: 12,
+            artist: "Artist".into(),
+        });
+        q.submit(vec![item], false, Conflict::Copy).unwrap();
+        wait_until(|| q.list()[0].state != Status::Active);
+        let m = q.list().remove(0);
+        assert_eq!(m.state, Status::Done, "{:?}", m.error);
+        let out = PathBuf::from(m.file.unwrap());
+        assert_eq!(out.extension().unwrap(), "opus", "{out:?}");
+        assert!(out
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("10 - Song 1984"));
+        let fields = probe(&out, &["-show_streams", "-show_format"]).to_lowercase();
+        assert_eq!(fields.contains("attached_pic=1"), enabled, "{fields}");
+        for tag in [
+            "date=2025",
+            "artist=artist, guest",
+            "album_artist=artist",
+            "album=sound",
+            "track=10/12",
+        ] {
+            assert_eq!(fields.contains(tag), enabled, "{fields}")
+        }
+        assert!(!packets(&input).is_empty() && packets(&input) == packets(&out));
+    }
     fs::remove_dir_all(root).unwrap();
 }

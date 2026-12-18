@@ -97,7 +97,7 @@ function setQuality(
   value: string,
   preferred?: string,
 ) {
-  const original = value === "Original";
+  const original = value.startsWith("Original");
   const video = videos.includes(value);
   const list = original ? ["Original"] : video ? resolutions : rates;
   choices(
@@ -307,6 +307,19 @@ async function analyze() {
           ...expand(url, data.entries).map((row) => ({
             ...row,
             playlist: data.title,
+            albumInfo: new URL(url).searchParams
+              .get("list")
+              ?.startsWith("OLAK5uy_")
+              ? {
+                  name: data.title.replace(/^Album - /i, ""),
+                  total: data.entries.length,
+                  artist: data.entries.every(
+                    (e) => e.channel === data.entries[0].channel,
+                  )
+                    ? data.entries[0].channel
+                    : "",
+                }
+              : undefined,
           })),
         );
       } catch (err) {

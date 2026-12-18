@@ -1,5 +1,6 @@
 export type State = "active" | "paused" | "done" | "error";
 export interface Media {
+  audio_warning?: string;
   caption_warning?: string;
   files?: string[];
   selection?: { video: string | null; audio: string | null };

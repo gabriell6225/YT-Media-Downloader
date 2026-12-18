@@ -368,7 +368,10 @@
                   placeholder="Padrão do aplicativo"
               /></label>
               <div id="tokens">
-                <button data-field="posicao">Posição</button
+                <button data-field="id">ID</button
+                ><button data-field="taxa">Taxa</button
+                ><button data-field="resolucao">Resolução</button
+                ><button data-field="posicao">Posição</button
                 ><button data-field="artista">Artista</button
                 ><button data-field="album">Álbum</button
                 ><button data-field="titulo">Título</button
@@ -497,9 +500,10 @@
                 <label>Taxa de saída<select id="prefRate"></select></label>
               </div>
               <p>
-                Original mantém a faixa disponibilizada pelo YouTube sem
-                conversão. Aumentar a taxa de saída não recupera detalhes da
-                gravação.
+                Original otimizado copia o áudio sem recodificar, troca WebM com
+                Opus por .opus e permite incluir capa e dados. Original mantém a
+                faixa disponibilizada pelo YouTube sem conversão. Aumentar a
+                taxa de saída não recupera detalhes da gravação.
               </p>
             </div>
           </section>
@@ -566,7 +570,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.9.0 · Candidata</h4>
+              <h4>Versão 0.9.5 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.

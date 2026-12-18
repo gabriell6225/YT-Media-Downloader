@@ -1,10 +1,17 @@
-# YT-Media-Downloader 0.9.0
+# YT-Media-Downloader 0.9.5
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Novidades da v0.9.0
+## Novidades da v0.9.5
 
-- **Downloads** permite montar nomes como `{posicao} - {artista} - {titulo}` e incluir `{album}`. O padrão vazio conserva o nome com ID e qualidade. O nome final é aplicado após a conversão, respeitando a extensão. Cópias recebem um número. Se você limpar a fila, a detecção por ID no disco depende do nome padrão.
+- **Original otimizado** usa o mesmo seletor de áudio do Original. Para WebM com Opus, o FFmpeg copia os pacotes para Ogg Opus (.opus). O modo Original continua sem modificações. Uma incompatibilidade na etapa de otimização mantém o arquivo recebido e exibe um aviso.
+- **Metadados** usa a data de lançamento ou, na ausência dela, a de publicação. Grava apenas o ano. Nos álbuns identificados pelo YouTube Music (OLAK5uy_), a numeração segue a posição original, inclusive quando há faixas desmarcadas. O canal comum pode fornecer o artista do álbum e uma miniatura disponível pode ser reutilizada no lote.
+- **Nomes** usa Artista - Título para áudio avulso e 01 - Título para o álbum. Os campos opcionais incluem `{id}`, `{taxa}` e `{resolucao}`. Para prevenir duplicatas mesmo após limpar a fila, audio-index.json guarda localmente o ID, formato, qualidade e caminhos de áudio de downloads comuns. Itens incógnitos ficam de fora.
+- **Erros** apresenta uma orientação no cartão. O diagnóstico técnico filtrado fica em Detalhes e é omitido em modo incógnito.
+
+## Recursos da v0.9.0
+
+- **Downloads** permite montar nomes como `{posicao} - {artista} - {titulo}` e incluir `{album}`. Em vídeos, o padrão vazio conserva o nome com ID e qualidade. O nome final é aplicado após a conversão, respeitando a extensão. Cópias recebem um número. Se você limpar a fila, a detecção de vídeos por ID no disco depende do nome padrão.
 - **Legendas** oferece até oito idiomas por vídeo em SRT ou VTT, com uma origem por idioma. A prévia lista as faixas disponíveis. Em lote, use códigos exatos como `pt-BR` e `en`. A ausência de legendas gera aviso e preserva a mídia.
 - **Geral** permite ativar sugestões para links copiados. O plugin oficial Clipboard Manager do Tauri 2 lê texto apenas quando solicitado ou enquanto a opção está ligada fora do incógnito. A sugestão exige revisão e confirmação. Os últimos 100 links normalizados ficam só na memória durante o monitoramento.
 - **Aparência** oferece três temas escuros e quatro destaques, com prévia e restauração.
@@ -14,7 +21,7 @@
 
 Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização por playlist, artista ou álbum, opções de duplicatas e notificações opcionais pelo plugin oficial do Tauri 2. No instalador, a pasta de dados da versão anterior é preservada.
 
-## Desempenho na v0.9.0
+## Desempenho na v0.9.5
 
 - Ao revisar uma playlist, links colados ou um arquivo de texto, o aplicativo pode consultar no YouTube os formatos de até seis itens marcados por vez. Preserva os dois primeiros e dá preferência a escolhas individuais de qualidade, formato e itens remarcados. Voltar ou cancelar retira os pedidos da revisão. A consulta que a fila ainda precisar pode continuar. A mídia só começa a ser transferida após confirmação.
 - Na fila, abrir Detalhes ou o menu, ou manter o ponteiro sobre um cartão por 1,4 s, pode antecipar a análise de um item distante. A fila usa até dois candidatos extras e preserva os próximos da sequência. Se o tempo restante estimado chegar a 15 segundos, protege a próxima rodada de transferências. Os sinais ficam na memória por até 90 segundos e não alteram a ordem dos downloads. O modo incógnito fica fora dessa preparação.
@@ -60,7 +67,7 @@ Baixe o artefato de uma execução bem-sucedida do [GitHub Actions](https://gith
 
 - A pasta padrão começa em Downloads. Altere em Configurações ou escolha outro destino só para a próxima tarefa.
 - Após inserir o link em Novo download, confira a miniatura, a duração e as resoluções disponíveis para MP4, WebM e MKV. Em playlists ou se a prévia falhar, a resolução selecionada é o máximo desejado. A análise mais recente de um vídeo pode ser reutilizada por até 120 segundos na memória do processo. A velocidade da consulta depende do YouTube, da rede e das ferramentas locais.
-- Links de music.youtube.com ficam restritos a MP3, AAC (.m4a), Opus (.opus), OGG Vorbis (.ogg) ou Original (faixa nativa sem conversão). A taxa é um alvo de conversão. Se a faixa já estiver no codec de destino, o yt-dlp pode reaproveitá-la.
+- Links de music.youtube.com ficam restritos a MP3, AAC (.m4a), Opus (.opus), OGG Vorbis (.ogg) ou Original e Original otimizado (sem recodificação). A taxa é um alvo de conversão. Se a faixa já estiver no codec de destino, o yt-dlp pode reaproveitá-la.
 - Remover da lista preserva a mídia concluída. Enviar à Lixeira pede confirmação e abrange os arquivos associados ao item, inclusive uma playlist. Confira os caminhos antes de confirmar.
 - Um link de vídeo com o parâmetro list baixa apenas o vídeo. Para baixar toda a lista, use o endereço youtube.com/playlist?list=... . Somente tarefas de playlist antigas mantêm o comportamento de uma linha para toda a lista.
 - A fila executa até quatro tarefas por vez. Pausar interrompe a árvore de processos. Retomar usa o suporte do yt-dlp a arquivos parciais, que depende do servidor e da fase da transferência. A conversão pode reiniciar.

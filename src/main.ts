@@ -1,5 +1,6 @@
 import "@fontsource-variable/inter";
 import "./style.css";
+import { failure } from "./errors";
 import { watch } from "./clipboard";
 import { languages, showCaptions, captions, type Language } from "./captions";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
@@ -175,10 +176,12 @@ const escapeText = (s: string) =>
     .replaceAll('"', "&quot;");
 
 function metrics(m: Media) {
-  if (m.state === "error")
-    return `<div class="metrics failed"><b>Falha</b><span>${escapeText(m.error || "Verifique os detalhes.")}</span></div>`;
+  if (m.state === "error") {
+    const [title, tip] = failure(m.error ?? "");
+    return `<div class="metrics failed" title="${tip}"><b>${title}</b><span>${tip}</span></div>`;
+  }
   if (m.state === "done")
-    return `<div class="metrics"><b>${icon(CircleCheck)}Concluído</b><span class="dot"></span>${m.completed > 1 ? m.completed + " arquivos" : size(m.mb)}${m.caption_warning ? '<span class="warning">' + escapeText(m.caption_warning) + "</span>" : ""}</div>`;
+    return `<div class="metrics"><b>${icon(CircleCheck)}Concluído</b><span class="dot"></span>${m.completed > 1 ? m.completed + " arquivos" : size(m.mb)}${m.audio_warning || m.caption_warning ? '<span class="warning">' + escapeText(m.audio_warning || m.caption_warning || "") + "</span>" : ""}</div>`;
   const paused = m.state === "paused";
   const loading = !paused && m.phase !== "Baixando";
   const detail = paused
@@ -489,7 +492,9 @@ function showDetails(m: Media) {
           .filter(Boolean)
           .join(" · ")
       : null,
-    m.error,
+    m.error ? failure(m.error).join(" · ") : null,
+    m.error && !m.private ? "Diagnóstico técnico · " + m.error : null,
+    m.audio_warning,
     m.caption_warning,
     ...(m.files ?? []).filter((f) => /\.(vtt|srt)$/i.test(f)),
     m.state === "active" ? m.phase : null,
@@ -611,7 +616,7 @@ function qualities() {
       : format.value === "MP4"
         ? preview?.mp4
         : preview?.webm;
-  const original = format.value === "Original";
+  const original = format.value.startsWith("Original");
   const values = original
     ? ["Original"]
     : sound
@@ -636,7 +641,9 @@ function qualities() {
     (music ? "YouTube Music • Somente áudio. " : "") +
     (preview?.playlist ? "A playlist inteira será baixada. " : "") +
     (original
-      ? "Mantém a faixa de áudio sem conversão."
+      ? format.value === "Original otimizado"
+        ? "Copia o áudio sem recodificar. Opus em WebM vira .opus. Capa e dados são opcionais."
+        : "Mantém a faixa de áudio sem conversão."
       : sound
         ? "A taxa de saída depende da qualidade da fonte."
         : "");

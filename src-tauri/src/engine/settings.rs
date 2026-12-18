@@ -88,7 +88,7 @@ impl Settings {
             )
             && matches!(
                 self.audio.as_str(),
-                "Original" | "MP3" | "AAC" | "Opus" | "OGG Vorbis"
+                "Original otimizado" | "Original" | "MP3" | "AAC" | "Opus" | "OGG Vorbis"
             )
             && matches!(
                 self.bitrate.as_str(),

@@ -1,6 +1,13 @@
-# Homologação manual da v0.9.0 no Windows x64
+# Homologação manual da v0.9.5 no Windows x64
 
-## Novidades da v0.9.0
+## Novidades da v0.9.5
+
+- [ ] Compare o cartão e Detalhes para links indisponíveis e falhas desconhecidas. Verifique a ocultação de dados e a continuidade do lote.
+- [ ] Baixe uma faixa autorizada como Original e Original otimizado. Compare codec e a sequência de SHA-256 com `ffprobe -select_streams a:0 -show_packets -show_data_hash sha256 -show_entries packet=data_hash arquivo`. Repita com os metadados desligados.
+- [ ] Em um álbum com pelo menos 12 faixas confira nome, artista, participação, ordem, ano, capa, duração e números de disco conhecidos. Compare as tags do FFprobe com a biblioteca após a indexação e com a reprodução direta. Registre separadamente campos ausentes ou não reconhecidos.
+- [ ] Guarde capturas do Media Player, resultados do CI, hashes dos binários e relatórios locais. Não envie músicas ao repositório.
+
+## Regressão da v0.9.0
 
 - [ ] Em Downloads, monte um padrão com posição, artista, título e álbum. Confira o exemplo, uma posição desmarcada, a extensão, uma cópia e a retomada após reiniciar.
 - [ ] Compare legendas manuais e automáticas na prévia. Faça um teste em SRT e outro em VTT. Peça um código inexistente em lote e confira o aviso e o vídeo.
@@ -26,7 +33,7 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.9.0
+## Prioridade e tempo de início na v0.9.5
 
 - [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.

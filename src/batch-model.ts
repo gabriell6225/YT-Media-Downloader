@@ -7,6 +7,7 @@ export type Entry = {
 };
 export type Candidate = Entry & {
   playlist?: string;
+  albumInfo?: { name: string; total: number; artist: string };
   position?: number;
   music: boolean;
   url: string;
@@ -76,12 +77,11 @@ export function prepare(rows: Candidate[], defaults: Defaults) {
       ...row,
       checked: row.available,
       format,
-      quality:
-        format === "Original"
-          ? "Original"
-          : audio
-            ? defaults.bitrate
-            : defaults.quality,
+      quality: format.startsWith("Original")
+        ? "Original"
+        : audio
+          ? defaults.bitrate
+          : defaults.quality,
     });
   }
   return { items, duplicates };
@@ -111,6 +111,7 @@ export function requests(items: Item[], privateMode: boolean) {
         quality: row.quality,
         private: privateMode,
       },
+      album: row.albumInfo,
       position: row.position ?? items.indexOf(row) + 1,
       title: row.title || row.id,
       playlist: row.playlist ?? "",
