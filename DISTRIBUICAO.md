@@ -25,3 +25,17 @@ Antes de trocar de chave, distribua a nova chave pública em uma versão assinad
 2. Já com o repositório público, execute **Stable Windows release** em main, informando a versão sem v. Ele recusa candidatas, versões anteriores e divergências, executa o workflow Windows e seleciona o instalador e o ZIP pelos hashes da mesma execução.
 3. O job de publicação assina apenas o instalador NSIS e valida a chave e a versão assinada com minisign-verify. Envia o instalador, sua assinatura, o ZIP portátil, latest.json e SHA256SUMS.txt a um rascunho antes de promovê-lo. Se falhar durante o envio, revise o rascunho antes de tentar de novo. Nenhum teste ou cliente de QA vai para a release.
 4. Confirme a resposta anônima de latest.json e a atualização a partir da candidata instalada. Confira assinatura, fila, preferências e retomada. O ZIP portátil requer substituição manual. Em caso de erro no pacote, publique uma correção de versão superior.
+
+## Registro de revisão da candidata
+
+Gitleaks encontrou uma correspondência em ff854b6 para a chave **pública** de verificação. O formato e o identificador A907B2FC486348D6 foram conferidos. A chave fica embutida nos clientes por projeto. Há endereço pessoal em metadados de autoria a revisar antes da abertura do histórico.
+
+Com cargo-audit 0.23.0 e a base RustSec d1dd20e, a atualização de zip 6.0.0 para 9.10.0 retirou sete avisos. A extração também limita a leitura por arquivo, verifica o pacote antes da extração e rejeita links simbólicos.
+
+Restam três avisos transitivos de pgp 0.22.1, consultados com cargo tree para Windows x64. O cliente usa a chave **pública** RSA 4096 do yt-dlp para verificar uma lista de hashes. Não faz operações com chave privada por essa biblioteca nem utiliza a curva afetada para essa verificação.
+
+- [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) em crypto-bigint 0.5.5
+- [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html) em curve25519-dalek 4.1.3
+- [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) em rsa 0.9.10
+
+Não foram suprimidos alertas. Acompanhar atualizações do rPGP e reavaliar antes de publicar. Há também quatro avisos de manutenção no lockfile multiplataforma para chrono, zbus_names, zvariant e zvariant_derive. A verificação de dependências não equivale a uma auditoria integral do software.
