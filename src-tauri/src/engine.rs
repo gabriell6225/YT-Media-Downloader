@@ -1,7 +1,9 @@
 mod automation;
 mod bandwidth;
+mod clip;
 #[cfg(windows)]
 pub use automation::PowerStatus;
+pub use clip::Clip;
 mod prepare;
 pub use prepare::{Candidate, Interest};
 mod library;
@@ -281,6 +283,16 @@ impl Queue {
         let request = item.request.validate()?;
         if request.url.contains("/playlist?") {
             return Err("Analise a playlist e selecione os vídeos antes de iniciar.".into());
+        }
+        if let Some(clip) = request.clip {
+            if self
+                .preview
+                .metadata(&request.url)
+                .and_then(|m| m.seconds)
+                .is_some_and(|d| clip.end as f64 > d + 0.5)
+            {
+                return Err("Intervalo de recorte fora da duração da mídia.".into());
+            }
         }
         if let Some(selection) = &request.selection {
             let meta = self
@@ -894,7 +906,7 @@ impl Queue {
                     return Err("Cancelado.".into());
                 }
                 let mut tags = tags;
-                let stem = music::name(m, &mut tags);
+                let mut stem = music::name(m, &mut tags);
                 let group = library::group_name(m.organization, &m.playlist, &tags);
                 if m.metadata && m.album.is_some() && m.request.audio() {
                     music::share_artwork(&self.artwork, m, &work.join("cover.jpg"));
@@ -907,6 +919,29 @@ impl Queue {
                 {
                     return Err("Saída inesperada do yt-dlp.".into());
                 }
+                let cut;
+                let original = if let Some(clip) = m.request.clip {
+                    if let Some(t) = self
+                        .tasks
+                        .lock()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|t| t.media.id == id)
+                    {
+                        t.media.phase = "Recortando mídia".into();
+                        t.media.speed = 0.;
+                        t.media.eta = None;
+                    }
+                    if let Some(name) = stem.as_mut() {
+                        name.push_str(&clip.suffix())
+                    } else {
+                        stem = Some(original.file_stem().unwrap().to_string_lossy().into_owned())
+                    }
+                    cut = clip.render(&self.tools, &m.request, original, cancel)?;
+                    cut.as_path()
+                } else {
+                    original
+                };
                 let mut warning = String::new();
                 let output =
                     music::finish(&self.tools, m, original, &tags, cancel).unwrap_or_else(|_| {

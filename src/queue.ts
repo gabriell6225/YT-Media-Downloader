@@ -1,5 +1,6 @@
 export type State = "scheduled" | "active" | "paused" | "done" | "error";
 export interface Media {
+  clip?: import("./clip").Clip;
   audio_warning?: string;
   caption_warning?: string;
   files?: string[];

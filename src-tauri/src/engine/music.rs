@@ -212,6 +212,16 @@ pub(super) fn finish(
         cmd.args(["-map", "2:v:0", "-disposition:v:0", "attached_pic"]);
     }
     cmd.args(["-c", "copy"]).arg(&output);
+    run(cmd, cancel)?;
+    if output.metadata()?.len() == 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(output)
+}
+pub(super) fn run(mut cmd: Command, cancel: &AtomicBool) -> io::Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -236,8 +246,8 @@ pub(super) fn finish(
             return Err(io::ErrorKind::Interrupted.into());
         }
         if let Some(status) = child.try_wait()? {
-            return if status.success() && output.metadata()?.len() > 0 {
-                Ok(output)
+            return if status.success() {
+                Ok(())
             } else {
                 Err(io::ErrorKind::InvalidData.into())
             };

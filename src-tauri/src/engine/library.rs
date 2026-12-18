@@ -115,6 +115,7 @@ impl Index {
                 && other.format == r.format
                 && other.quality == r.quality
                 && other.selection == r.selection
+                && other.clip == r.clip
                 && (m.state != Status::Done
                     || m.file.as_ref().is_some_and(|f| Path::new(f).is_file()))
         }) {

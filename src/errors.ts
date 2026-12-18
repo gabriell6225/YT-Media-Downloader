@@ -1,4 +1,6 @@
 export function failure(error = ""): [string, string] {
+  if (/recorte/i.test(error))
+    return ["Falha ao recortar", "Confira o intervalo ou tente outro método."];
   if (/private video|video is private/i.test(error))
     return ["Vídeo privado", "Confira se você tem acesso ao vídeo no YouTube."];
   if (

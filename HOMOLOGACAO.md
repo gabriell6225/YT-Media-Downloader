@@ -1,6 +1,13 @@
-# Homologação manual da v0.9.6 no Windows x64
+# Homologação manual da v0.9.7 no Windows x64
 
-## Novidades da v0.9.6
+## Novidades da v0.9.7
+
+- [ ] Em Novo download teste Simples e Avançado, campos e alças. Rejeite valores inválidos, intervalos invertidos, vazios e fora da duração. Confira a duração e a identificação do trecho na fila.
+- [ ] Baixe trechos autorizados de áudio e vídeo com os dois métodos. Compare duração e início das faixas pelo FFprobe. Confira a reprodução, capa, nomes de arquivo e preservação de trechos diferentes.
+- [ ] Agende um trecho, reabra, inicie agora, pause e retome. Confira prioridade e teto global. Verifique que o arquivo inteiro não foi publicado.
+- [ ] Tente combinar legendas e recorte. Confira a restrição do modo Original e baixe uma mídia sem marcar recorte.
+
+## Recursos da v0.9.6
 
 - [ ] Agende um item e um lote. Edite um horário, cancele outro, confira Pausados e inicie agora. Faça um agendamento vencer com o app fechado e confirme a entrada na fila ao reabrir. Verifique a ausência de itens incógnitos após reiniciar.
 - [ ] Confira as vagas e o teto global com tarefas vencendo juntas. Verifique notificações ao concluir o lote.
@@ -40,7 +47,7 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.9.6
+## Prioridade e tempo de início na v0.9.7
 
 - [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.
