@@ -7,6 +7,8 @@ use url::Url;
 #[serde(deny_unknown_fields)]
 pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<crate::engine::Clip>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<crate::captions::Choice>,
     pub url: String,
     pub format: String,
@@ -80,6 +82,9 @@ impl Request {
         {
             return Err("Confira o formato e os idiomas das legendas.".into());
         }
+        if let Some(clip) = self.clip {
+            clip.validate(&self)?;
+        }
         if self.limit > 1_048_576 {
             return Err("Limite de banda inválido.".into());
         }
@@ -130,10 +135,14 @@ impl Request {
             .filter(|h| (1..=16384).contains(h) && self.quality == format!("{h}p"))
     }
     pub fn label(&self) -> String {
-        match &self.selection {
+        let mut label = match &self.selection {
             Some(s) => format!("{} {} {}", self.quality, self.format, s.selector()),
             None => self.quality.clone(),
+        };
+        if let Some(clip) = self.clip {
+            label.push_str(&clip.suffix());
         }
+        label
     }
     pub fn command(
         &self,
@@ -184,7 +193,9 @@ impl Request {
         } else {
             cmd.args(["--no-embed-metadata", "--no-embed-thumbnail"]);
         }
-        if matches!(self.format.as_str(), "Original" | "Original otimizado") {
+        if self.audio() && self.clip.is_some_and(|c| c.precise) {
+            cmd.args(["-f", exact.as_deref().unwrap_or("ba/b")]);
+        } else if matches!(self.format.as_str(), "Original" | "Original otimizado") {
             cmd.args(["-f", exact.as_deref().unwrap_or("ba")]);
         } else if self.audio() {
             let codec = match self.format.as_str() {
@@ -529,6 +540,7 @@ mod tests {
                 private: false,
                 selection: None,
                 captions: None,
+                clip: None,
             },
         );
         m.update(r#"M{"title":"Teste","id":"1234567890A"}"#);

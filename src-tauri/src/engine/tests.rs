@@ -8,6 +8,7 @@ pub(super) fn request() -> Request {
         private: false,
         selection: None,
         captions: None,
+        clip: None,
     }
 }
 #[test]
@@ -1532,6 +1533,101 @@ fn new_item_and_cancel_disarm_shutdown() {
     assert!(power(None));
     add();
     assert!(!power(None));
+    q.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn clip_rejects_empty_reversed_and_original_reencode() {
+    for (start, end) in [(1, 1), (4, 1), (0, u32::MAX)] {
+        let mut r = request();
+        r.clip = Some(Clip {
+            start,
+            end,
+            precise: true,
+        });
+        assert!(r.validate().is_err());
+    }
+    let mut r = request();
+    r.format = "Original".into();
+    r.quality = "Original".into();
+    r.clip = Some(Clip {
+        start: 1,
+        end: 2,
+        precise: true,
+    });
+    assert!(r.validate().is_err());
+}
+
+#[test]
+#[ignore = "requires media tools"]
+fn clip_video_audio_sync_and_publication() {
+    let q = fixture(false);
+    let root = q.folder.clone();
+    for (format, precise) in [
+        ("MP4", true),
+        ("MP4", false),
+        ("MP3", true),
+        ("Opus", false),
+        ("WEBM", true),
+    ] {
+        let mut r = request();
+        r.format = format.into();
+        if !r.audio() {
+            r.quality = "720p".into();
+        }
+        r.clip = Some(Clip {
+            start: 1,
+            end: 2,
+            precise,
+        });
+        let id = q.add(r).unwrap();
+        wait_until(|| q.list()[0].state != Status::Active);
+        let m = q.list().remove(0);
+        assert_eq!(m.id, id);
+        assert_eq!(m.state, Status::Done, "{format} {:?}", m.error);
+        let file = m.file.unwrap();
+        assert!(file.contains("1-2s"));
+        let result = std::process::Command::new(tools().join("ffprobe.exe"))
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,start_time:format=duration",
+                "-of",
+                "json",
+            ])
+            .arg(&file)
+            .output()
+            .unwrap();
+        let info: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        let duration = info["format"]["duration"]
+            .as_str()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap();
+        let streams = info["streams"].as_array().unwrap();
+        println!("Clip {format} precise={precise} duration={duration} {streams:?}");
+        assert!((duration - 1.).abs() < 0.2);
+        if !m.request.audio() {
+            let starts: Vec<_> = streams
+                .iter()
+                .map(|s| s["start_time"].as_str().unwrap().parse::<f64>().unwrap())
+                .collect();
+            assert_eq!(starts.len(), 2);
+            assert!((starts[0] - starts[1]).abs() < 0.12);
+        }
+    }
+    let mut bad = request();
+    bad.clip = Some(Clip {
+        start: 4,
+        end: 5,
+        precise: true,
+    });
+    q.add(bad).unwrap();
+    wait_until(|| q.list()[0].state != Status::Active);
+    assert_eq!(q.list()[0].state, Status::Error);
+    assert!(q.list()[0].file.is_none());
     q.shutdown();
     fs::remove_dir_all(root).unwrap();
 }

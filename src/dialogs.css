@@ -648,3 +648,73 @@ header #settings {
     background: var(--wash, #31284b);
   }
 }
+#clipPanel {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+#clipPanel .pair {
+  margin: 8px 0;
+}
+#clipPanel p {
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+#clipLength {
+  display: block;
+  font-size: 12px;
+  color: var(--lavender);
+  margin: 10px 0 14px;
+}
+#clipLength.invalid {
+  color: #ffa2af;
+}
+#clipBar {
+  position: relative;
+  height: 26px;
+}
+#clipBar::before {
+  content: "";
+  position: absolute;
+  inset: 11px 7px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    #555461 var(--from),
+    var(--tint, #9463ff) var(--from) var(--to),
+    #555461 var(--to)
+  );
+}
+#clipBar input[type="range"] {
+  position: absolute;
+  inset: 0;
+  appearance: none;
+  pointer-events: none;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+#clipBar input::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: var(--tint, #9463ff);
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+#clipBar input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px #ffffff40;
+}
+.clipFlag {
+  background: var(--wash, #31284b);
+  color: var(--lavender);
+  font-variant-numeric: tabular-nums;
+}

@@ -12,6 +12,8 @@ pub struct Preview {
     expiry: Option<u64>,
     pub title: String,
     pub channel: String,
+    #[serde(skip)]
+    pub seconds: Option<f64>,
     pub duration: String,
     pub thumbnail: Option<String>,
     pub mp4: Vec<u64>,
@@ -65,6 +67,7 @@ impl Preview {
             expiry: expiry(&v),
             title: text("title"),
             channel: text("channel"),
+            seconds: v["duration"].as_f64(),
             duration: text("duration_string"),
             thumbnail,
             mp4: heights("mp4", "m4a"),

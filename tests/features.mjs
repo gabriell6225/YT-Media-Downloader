@@ -117,3 +117,25 @@ test("a scheduled track keeps a batch open", () => {
   next.state = "done";
   assert.match(track([row, next])[0], /2 concluído/);
 });
+
+import { clock, seconds, interval } from "../src/clip.ts";
+test("clip validates time fields and duration", () => {
+  assert.equal(clock(3723), "01:02:03");
+  assert.equal(seconds("2:07"), 127);
+  assert.deepEqual(interval("00:05", "01:00", 60, true), {
+    start: 5,
+    end: 60,
+    precise: true,
+  });
+  for (const input of [
+    "",
+    "-1",
+    "00:00",
+    "00:60",
+    "1:61:12",
+    "00:01:01",
+    "00:01:02.0",
+  ])
+    assert.throws(() => interval("00:00", input, 60, false));
+  assert.throws(() => interval("00:12", "00:10", 60, false));
+});

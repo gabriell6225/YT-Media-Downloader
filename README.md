@@ -1,8 +1,15 @@
-# YT-Media-Downloader 0.9.6
+# YT-Media-Downloader 0.9.7
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Novidades da v0.9.6
+## Novidades da v0.9.7
+
+- Em **Novo download**, aguarde a prévia de um vídeo ou música com duração conhecida. Marque **Recortar mídia** e mova as duas alças ou informe início e fim em MM:SS ou HH:MM:SS. A duração indicada é a solicitada, em segundos inteiros. Desmarque legendas para evitar arquivos de texto fora de sincronia.
+- **Preciso** recodifica para cortar próximo dos instantes pedidos. MP4 e MKV usam MPEG-4 Parte 2 e AAC, WebM usa VP9 e Opus. Codec, qualidade e tamanho podem mudar. Pequenas diferenças de duração dependem de quadros e pacotes.
+- **Rápido** copia os fluxos na etapa de corte. A conversão do formato selecionado ainda pode ser necessária. Vídeos podem incluir imagens anteriores ao início por causa dos quadros-chave. Para conteúdo sensível use Preciso e confira o resultado. Original e Original otimizado só permitem Rápido.
+- O yt-dlp baixa a mídia completa na pasta temporária da tarefa para preservar o limite global, a fila e a retomada. Reserve espaço para a fonte e o trecho. O FFmpeg faz o recorte e o FFprobe verifica a saída antes da publicação. A pasta temporária é removida após o sucesso. Remova uma tarefa malsucedida para eliminar os temporários. Os nomes distinguem os intervalos e métodos.
+
+## Recursos da v0.9.6
 
 - Em Novo download ou Em lote, marque **Agendar download** e escolha uma data e hora no fuso local. O horário fica registrado como instante absoluto. A tarefa aguarda sem ocupar vaga de transferência. Ao vencer, segue o limite global e a concorrência da fila. O app precisa estar aberto. Agendamentos comuns vencidos entram na fila na próxima abertura. Incógnitos são descartados ao fechar.
 - Em **Agendados**, use ▶ para iniciar agora ou o menu para editar e cancelar. Cancelar mantém o item pausado. Também é possível agendar um item pausado.
@@ -27,7 +34,7 @@
 
 Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização por playlist, artista ou álbum, opções de duplicatas e notificações opcionais pelo plugin oficial do Tauri 2. No instalador, a pasta de dados da versão anterior é preservada.
 
-## Desempenho na v0.9.6
+## Desempenho na v0.9.7
 
 - Ao revisar uma playlist, links colados ou um arquivo de texto, o aplicativo pode consultar no YouTube os formatos de até seis itens marcados por vez. Preserva os dois primeiros e dá preferência a escolhas individuais de qualidade, formato e itens remarcados. Voltar ou cancelar retira os pedidos da revisão. A consulta que a fila ainda precisar pode continuar. A mídia só começa a ser transferida após confirmação.
 - Na fila, abrir Detalhes ou o menu, ou manter o ponteiro sobre um cartão por 1,4 s, pode antecipar a análise de um item distante. A fila usa até dois candidatos extras e preserva os próximos da sequência. Se o tempo restante estimado chegar a 15 segundos, protege a próxima rodada de transferências. Os sinais ficam na memória por até 90 segundos e não alteram a ordem dos downloads. O modo incógnito fica fora dessa preparação.

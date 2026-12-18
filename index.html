@@ -234,6 +234,58 @@
             do vídeo.
           </p>
         </details>
+        <div class="schedule" id="clipBox" hidden>
+          <label class="switchTime"
+            ><input id="clipOn" type="checkbox" /> Recortar mídia</label
+          >
+          <div id="clipPanel" hidden>
+            <div id="clipBar">
+              <input
+                type="range"
+                min="0"
+                id="clipLeft"
+                aria-label="Ajustar início"
+              />
+              <input
+                type="range"
+                min="0"
+                id="clipRight"
+                aria-label="Ajustar fim"
+              />
+            </div>
+            <div class="pair">
+              <label
+                >Início<input
+                  id="clipStart"
+                  maxlength="9"
+                  autocomplete="off"
+                  spellcheck="false"
+              /></label>
+              <label
+                >Fim<input
+                  id="clipEnd"
+                  maxlength="9"
+                  autocomplete="off"
+                  spellcheck="false"
+              /></label>
+            </div>
+            <output id="clipLength" aria-live="polite"></output>
+            <label
+              >Método de recorte<select id="clipMode">
+                <option value="precise">Preciso</option>
+                <option value="fast">Rápido</option>
+              </select></label
+            >
+            <p id="clipHelp"></p>
+            <p id="clipOriginal" hidden>
+              O formato original exige o método rápido.
+            </p>
+            <p>
+              A mídia completa é baixada temporariamente. Só o trecho é salvo.
+              Para recortar, desmarque as legendas.
+            </p>
+          </div>
+        </div>
         <div class="schedule" id="singleTime"></div>
         <p id="hint"></p>
         <div id="problem" role="alert" hidden></div>
@@ -612,7 +664,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.9.6 · Candidata</h4>
+              <h4>Versão 0.9.7 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.

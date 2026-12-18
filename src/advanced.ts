@@ -95,7 +95,7 @@ export function setupTracks(
           ? "Sem áudio"
           : video?.audio
             ? "Áudio incluído"
-            : "Vídeo e áudio sem recodificação";
+            : "Vídeo e áudio da fonte";
     get("summary").textContent = [
       total,
       detail,

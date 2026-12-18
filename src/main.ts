@@ -1,3 +1,4 @@
+import { clock, setupClip } from "./clip";
 import { scheduleField } from "./schedule";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -231,10 +232,10 @@ function row(m: Media) {
           ] as const)
         : (["Abrir pasta", FolderOpen] as const);
   return `<article class="${m.state}" data-id="${m.id}">
-    <div class="thumb">${m.thumbnail ? `<img src="${escapeText(m.thumbnail)}" referrerpolicy="no-referrer" alt=""><small>${escapeText(m.duration || "")}</small>` : icon(mediaIcon)}</div>
+    <div class="thumb">${m.thumbnail ? `<img src="${escapeText(m.thumbnail)}" referrerpolicy="no-referrer" alt=""><small>${m.clip ? clock(m.clip.end - m.clip.start) : escapeText(m.duration || "")}</small>` : icon(mediaIcon)}</div>
     <div class="content">
       <h3 title="${escapeText(m.title)}">${escapeText(m.title)}</h3>
-      <div class="meta">${m.priority ? '<b class="flag">Prioridade</b>' : ""}${m.private ? '<b class="flag private">Incógnito</b>' : ""}<span>${escapeText(m.channel)}</span><span class="dot"></span>
+      <div class="meta">${m.clip ? '<b class="flag clipFlag">' + clock(m.clip.start) + " – " + clock(m.clip.end) + "</b>" : ""}${m.priority ? '<b class="flag">Prioridade</b>' : ""}${m.private ? '<b class="flag private">Incógnito</b>' : ""}<span>${escapeText(m.channel)}</span><span class="dot"></span>
         <span class="tag">${icon(mediaIcon)} ${m.format}</span><span class="quality">${m.quality}</span>
       </div>
       <div class="progress">${metrics(m)}</div>
@@ -512,6 +513,16 @@ function showDetails(m: Media) {
   $("#description").textContent = [
     m.title,
     m.url || m.channel,
+    m.clip
+      ? "Recorte " +
+        (m.clip.precise ? "preciso" : "rápido") +
+        " · " +
+        clock(m.clip.start) +
+        " – " +
+        clock(m.clip.end) +
+        " · " +
+        clock(m.clip.end - m.clip.start)
+      : null,
     m.format + " • " + m.quality + " • " + size(m.mb),
     m.state === "scheduled"
       ? "Agendado para " + scheduledLabel(m)
@@ -561,11 +572,18 @@ const url = input("#url"),
 const options = $<HTMLDialogElement>("dialog");
 const format = $<HTMLSelectElement>("#format"),
   quality = $<HTMLSelectElement>("#quality");
+const clip = setupClip();
+$("#clipBox").addEventListener("input", () => problem());
 const submit = $<HTMLButtonElement>("#submit");
 let advanced = false,
   exact: ReturnType<typeof setupTracks>;
 function destination(sound: boolean) {
   showCaptions(sound);
+  clip.format(
+    advanced && preview && !$("#streams").hidden
+      ? $<HTMLSelectElement>("#output").value
+      : format.value,
+  );
   if (!picked)
     setFolder((sound && preferences.audioFolder) || preferences.folder);
 }
@@ -580,6 +598,7 @@ function renderMode() {
   $("#basic").hidden = !!exact;
   $("#advanced").setAttribute("aria-pressed", String(advanced));
   $("#simple").setAttribute("aria-pressed", String(!advanced));
+  if (exact) clip.format(exact().format);
   if (!exact) {
     qualities();
     if (advanced && preview) {
@@ -590,6 +609,9 @@ function renderMode() {
     }
   } else $("#hint").hidden = true;
 }
+$("#output").addEventListener("change", () =>
+  clip.format($<HTMLSelectElement>("#output").value),
+);
 $("#simple").onclick = () => {
   advanced = false;
   renderMode();
@@ -764,6 +786,7 @@ function analyze(delay = 300) {
   clearTimeout(debounce);
   problem();
   preview = undefined;
+  clip.reset();
   languages();
   photo.hidden = true;
   photo.removeAttribute("src");
@@ -804,6 +827,7 @@ function analyze(delay = 300) {
         return;
       }
       preview = data;
+      clip.reset(data.duration);
       languages(data.captions);
       $("#retry").hidden = false;
       $("#mediaTitle").textContent = data.title || "YouTube";
@@ -942,7 +966,12 @@ $("#options").onsubmit = async (e) => {
   try {
     if (!isTauri()) throw new Error("Use o aplicativo para Windows.");
     const id = await enqueue<number>("start_download", {
-      request: { ...request, captions: captions(), url: link.value.trim() },
+      request: {
+        ...request,
+        clip: clip.value(),
+        captions: captions(),
+        url: link.value.trim(),
+      },
       scheduledAt: singleTime.value(),
       usePicked: picked,
     });
@@ -954,7 +983,7 @@ $("#options").onsubmit = async (e) => {
     await sync();
     options.close();
   } catch (error) {
-    problem(String(error));
+    problem(error instanceof Error ? error.message : String(error));
   } finally {
     submit.disabled = false;
   }
