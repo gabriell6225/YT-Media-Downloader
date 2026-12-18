@@ -24,7 +24,14 @@ export function alertTracker() {
     const messages: string[] = [];
     for (const key of pending) {
       const list = groups.get(key) ?? [];
-      if (list.some((m) => m.state === "active" || m.state === "paused"))
+      if (
+        list.some(
+          (m) =>
+            m.state === "active" ||
+            m.state === "paused" ||
+            m.state === "scheduled",
+        )
+      )
         continue;
       pending.delete(key);
       if (!list.length) continue;

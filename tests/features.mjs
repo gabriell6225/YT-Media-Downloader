@@ -1,3 +1,4 @@
+import { alertTracker } from "../src/alerts.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { copiedLink, selection, totals } from "../src/features.ts";
@@ -97,4 +98,22 @@ test("Original otimizado uses the source quality", () => {
     { audio: "Original otimizado", bitrate: "192 kbps" },
   );
   assert.equal(requests(items, false)[0].request.quality, "Original");
+});
+
+import { localTime, parseTime } from "../src/schedule.ts";
+test("local schedule rejects expired and normalized invalid dates", () => {
+  const now = new Date(2030, 0, 1, 10).getTime();
+  assert.equal(parseTime(localTime(now + 120000), now), now + 120000);
+  for (const value of ["", "2030-02-30T11:00", localTime(now)])
+    assert.throws(() => parseTime(value, now));
+});
+test("a scheduled track keeps a batch open", () => {
+  const track = alertTracker();
+  const row = { id: 1, batch_id: 1, state: "active" };
+  const next = { id: 2, batch_id: 1, state: "scheduled" };
+  track([row, next]);
+  row.state = "done";
+  assert.deepEqual(track([row, next]), []);
+  next.state = "done";
+  assert.match(track([row, next])[0], /2 concluído/);
 });

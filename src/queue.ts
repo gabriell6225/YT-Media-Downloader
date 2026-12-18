@@ -1,4 +1,4 @@
-export type State = "active" | "paused" | "done" | "error";
+export type State = "scheduled" | "active" | "paused" | "done" | "error";
 export interface Media {
   audio_warning?: string;
   caption_warning?: string;
@@ -57,6 +57,7 @@ export interface Media {
   received: number;
   speed: number;
   percent: number;
+  scheduled_at?: number | null;
   state: State;
   phase: string;
   file: string | null;
@@ -67,6 +68,7 @@ export interface Media {
 export const states = {
   all: "Todos",
   active: "Em andamento",
+  scheduled: "Agendados",
   paused: "Pausados",
   done: "Concluídos",
   error: "Falhas",

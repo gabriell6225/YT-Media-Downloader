@@ -114,8 +114,19 @@
         <section id="list" aria-label="Lista de downloads"></section>
       </div>
     </main>
+    <section id="countdown" hidden aria-label="Desligamento">
+      <i data-icon="Power"></i><strong id="powerTime" role="timer"></strong>
+      <button id="stopPower">Cancelar desligamento</button>
+    </section>
     <footer>
       <div id="status"></div>
+      <button
+        id="power"
+        aria-pressed="false"
+        title="Desligar o PC ao concluir a fila"
+      >
+        <i data-icon="Power"></i><span>Desligar ao concluir</span>
+      </button>
       <button id="folder"><i data-icon="FolderOpen"></i>Abrir pasta</button>
     </footer>
     <dialog>
@@ -223,6 +234,7 @@
             do vídeo.
           </p>
         </details>
+        <div class="schedule" id="singleTime"></div>
         <p id="hint"></p>
         <div id="problem" role="alert" hidden></div>
         <button class="primary" id="submit">Iniciar download</button>
@@ -232,10 +244,40 @@
       <button id="prioritize">
         <i data-icon="ChevronsUp"></i><span>Priorizar</span>
       </button>
+      <button id="editTime">
+        <i data-icon="Clock3"></i><span>Editar horário</span>
+      </button>
+      <button id="unschedule">
+        <i data-icon="CirclePause"></i>Cancelar agendamento
+      </button>
       <button id="details"><i data-icon="Info"></i>Detalhes</button>
       <button id="recycle"><i data-icon="Trash2"></i>Enviar à Lixeira</button>
       <button id="remove"><i data-icon="ListMinus"></i>Remover da lista</button>
     </div>
+    <dialog id="timeDialog" aria-labelledby="timeTitle">
+      <h2 id="timeTitle">Agendar download</h2>
+      <div class="schedule" id="editField"></div>
+      <p id="timeError" role="alert" hidden></p>
+      <div class="actions">
+        <button id="backTime">Voltar</button
+        ><button id="saveTime" class="primary">Salvar horário</button>
+      </div>
+    </dialog>
+    <dialog id="powerDialog" aria-labelledby="powerTitle">
+      <h2 id="powerTitle">Desligar o PC ao concluir?</h2>
+      <p>
+        Somente nesta sessão. Após o último download e a última conversão, você
+        terá 60 segundos para cancelar. Salve seus documentos antes de ativar.
+      </p>
+      <p>
+        Pausas, falhas e novas tarefas cancelam o desligamento. Deixe a janela
+        visível durante a contagem.
+      </p>
+      <div class="actions">
+        <button id="backPower" autofocus>Voltar</button
+        ><button id="armPower" class="primary">Ativar nesta sessão</button>
+      </div>
+    </dialog>
     <dialog id="clearDialog" aria-labelledby="clearTitle">
       <h2 id="clearTitle">Limpar todos os concluídos?</h2>
       <p>
@@ -570,7 +612,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.9.5 · Candidata</h4>
+              <h4>Versão 0.9.6 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.
@@ -679,6 +721,7 @@
           <button id="prevPage">Anterior</button><small id="pageNumber"></small
           ><button id="nextPage">Próxima</button>
         </div>
+        <div class="schedule" id="batchTime"></div>
         <div id="batchDest" class="batchLine">
           <button id="batchFolder" title="Escolher uma pasta para o lote">
             <i data-icon="FolderOpen"></i><span></span>

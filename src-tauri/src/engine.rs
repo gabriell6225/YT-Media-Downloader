@@ -1,4 +1,7 @@
+mod automation;
 mod bandwidth;
+#[cfg(windows)]
+pub use automation::PowerStatus;
 mod prepare;
 pub use prepare::{Candidate, Interest};
 mod library;
@@ -100,6 +103,7 @@ pub struct Queue {
     // Serialize durable changes, but never wait for the disk while holding the task lock.
     disk: Arc<Mutex<()>>,
     save_pending: Arc<AtomicBool>,
+    power: Arc<Mutex<automation::Power>>,
     stopping: Arc<AtomicBool>,
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -125,6 +129,7 @@ impl Queue {
             tasks: Default::default(),
             disk: Default::default(),
             save_pending: Default::default(),
+            power: Default::default(),
             stopping: Default::default(),
         }
     }
@@ -159,11 +164,21 @@ impl Queue {
     pub fn add_batch(&self, items: Vec<BatchItem>, use_picked: bool) -> Result<Vec<u64>, String> {
         self.submit(items, use_picked, Conflict::Ask)
     }
+    #[cfg(test)]
     pub fn submit(
         &self,
         items: Vec<BatchItem>,
         use_picked: bool,
         policy: Conflict,
+    ) -> Result<Vec<u64>, String> {
+        self.enqueue(items, use_picked, policy, None)
+    }
+    pub fn enqueue(
+        &self,
+        items: Vec<BatchItem>,
+        use_picked: bool,
+        policy: Conflict,
+        scheduled_at: Option<u64>,
     ) -> Result<Vec<u64>, String> {
         let folder = if use_picked {
             let picked = self.picked.lock().unwrap();
@@ -180,6 +195,7 @@ impl Queue {
             return Err("Aplicativo encerrando.".into());
         }
         let mut tasks = self.tasks.lock().unwrap().clone();
+        automation::validate(scheduled_at)?;
         let mut index = library::Index::default();
         let audio = self.audio_index();
         let mut accepted = vec![];
@@ -230,6 +246,10 @@ impl Queue {
         });
         if let Some(&first) = ids.first() {
             for t in &mut tasks[before..] {
+                if scheduled_at.is_some() {
+                    t.media.state = Status::Scheduled;
+                    t.media.scheduled_at = scheduled_at;
+                }
                 t.media.batch_id = first;
                 t.media.organization = settings.organization;
                 t.media.pattern.clone_from(&settings.pattern);
@@ -245,6 +265,7 @@ impl Queue {
             .lock()
             .unwrap()
             .apply_interests(&mut tasks[before..]);
+        self.disarm();
         self.tasks.lock().unwrap().extend(tasks.drain(before..));
         drop(_writer);
         self.pump();
@@ -329,6 +350,7 @@ impl Queue {
         if self.stopping.swap(true, Ordering::AcqRel) {
             return;
         }
+        self.disarm();
         self.preview.stop();
         self.preparing.lock().unwrap().stop();
         let _ = self.control_inner(None, Action::Pause, true);
@@ -439,6 +461,7 @@ impl Queue {
         if id.is_some_and(|n| !tasks.iter().any(|t| !t.removed && t.media.id == n)) {
             return Err("Item não encontrado.".into());
         }
+        self.disarm();
         let mut cleanup = Vec::new();
         for task in tasks
             .iter_mut()

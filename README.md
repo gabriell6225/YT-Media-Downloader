@@ -1,8 +1,14 @@
-# YT-Media-Downloader 0.9.5
+# YT-Media-Downloader 0.9.6
 
 **Candidata à homologação manual.** Aplicativo para Windows 10/11 x64 com interface TypeScript, Tauri 2 e backend em Rust. O instalador NSIS inclui yt-dlp, Deno, FFmpeg e FFprobe. Precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), normalmente presente no Windows atualizado. O pacote não tem assinatura de editor.
 
-## Novidades da v0.9.5
+## Novidades da v0.9.6
+
+- Em Novo download ou Em lote, marque **Agendar download** e escolha uma data e hora no fuso local. O horário fica registrado como instante absoluto. A tarefa aguarda sem ocupar vaga de transferência. Ao vencer, segue o limite global e a concorrência da fila. O app precisa estar aberto. Agendamentos comuns vencidos entram na fila na próxima abertura. Incógnitos são descartados ao fechar.
+- Em **Agendados**, use ▶ para iniciar agora ou o menu para editar e cancelar. Cancelar mantém o item pausado. Também é possível agendar um item pausado.
+- **Desligar ao concluir** exige confirmação após montar a fila. Vale só nesta sessão, inclusive para conversões. Pausas, falhas, remoção de itens pendentes ou novas tarefas desativam a opção. Resolva falhas antigas antes de ativar. Salve os documentos e mantenha a janela visível e sem diálogos abertos para completar a contagem de 60 segundos. Se o painel ficar oculto ou perder contato com o app por mais de cinco segundos, a contagem recomeça. O Windows pode impedir o desligamento por haver documentos abertos.
+
+## Recursos da v0.9.5
 
 - **Original otimizado** usa o mesmo seletor de áudio do Original. Para WebM com Opus, o FFmpeg copia os pacotes para Ogg Opus (.opus). O modo Original continua sem modificações. Uma incompatibilidade na etapa de otimização mantém o arquivo recebido e exibe um aviso.
 - **Metadados** usa a data de lançamento ou, na ausência dela, a de publicação. Grava apenas o ano. Nos álbuns identificados pelo YouTube Music (OLAK5uy_), a numeração segue a posição original, inclusive quando há faixas desmarcadas. O canal comum pode fornecer o artista do álbum e uma miniatura disponível pode ser reutilizada no lote.
@@ -21,7 +27,7 @@
 
 Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização por playlist, artista ou álbum, opções de duplicatas e notificações opcionais pelo plugin oficial do Tauri 2. No instalador, a pasta de dados da versão anterior é preservada.
 
-## Desempenho na v0.9.5
+## Desempenho na v0.9.6
 
 - Ao revisar uma playlist, links colados ou um arquivo de texto, o aplicativo pode consultar no YouTube os formatos de até seis itens marcados por vez. Preserva os dois primeiros e dá preferência a escolhas individuais de qualidade, formato e itens remarcados. Voltar ou cancelar retira os pedidos da revisão. A consulta que a fila ainda precisar pode continuar. A mídia só começa a ser transferida após confirmação.
 - Na fila, abrir Detalhes ou o menu, ou manter o ponteiro sobre um cartão por 1,4 s, pode antecipar a análise de um item distante. A fila usa até dois candidatos extras e preserva os próximos da sequência. Se o tempo restante estimado chegar a 15 segundos, protege a próxima rodada de transferências. Os sinais ficam na memória por até 90 segundos e não alteram a ordem dos downloads. O modo incógnito fica fora dessa preparação.

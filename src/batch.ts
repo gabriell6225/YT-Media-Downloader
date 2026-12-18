@@ -1,3 +1,4 @@
+import { scheduleField } from "./schedule";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { preferences, choices, audio, rates } from "./preferences";
 import {
@@ -118,6 +119,11 @@ function groupChanged() {
 }
 format.onchange = groupChanged;
 
+let delayed = false;
+const batchTime = scheduleField("batchTime", (on) => {
+  delayed = on;
+  counts();
+});
 function counts() {
   const total = items.filter((t) => t.available).length;
   const n = items.filter((t) => t.checked).length;
@@ -125,7 +131,8 @@ function counts() {
   all.checked = n > 0 && n === total;
   all.indeterminate = n > 0 && n < total;
   get("batchCount").textContent = n + " de " + total + " selecionados";
-  start.textContent = "Baixar selecionados (" + n + ")";
+  start.textContent =
+    (delayed ? "Agendar (" : "Baixar selecionados (") + n + ")";
   start.disabled = saving || !n || n > 300;
   get("applyGroup").disabled = !n;
   if (n > 300)
@@ -396,6 +403,7 @@ start.onclick = async () => {
           captions: videos.includes(item.request.format) ? captions : undefined,
         },
       })),
+      scheduledAt: batchTime.value(),
       usePicked: picked,
     });
     if (ids === null) return;
@@ -441,6 +449,7 @@ export function openBatch(
       : p.folder,
   );
   privateMode = incognito;
+  batchTime.reset(incognito);
   get("batchHeading").textContent = incognito
     ? "Download em lote · Incógnito"
     : "Download em lote";
