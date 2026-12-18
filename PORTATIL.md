@@ -1,4 +1,4 @@
-# YT-Media-Downloader 0.9.9 portátil para Windows x64
+# YT-Media-Downloader 0.9.10 portátil para Windows x64
 
 Use o Windows 10 ou 11 com o Microsoft Edge WebView2 Runtime. Confira o SHA-256 e extraia o ZIP inteiro em uma pasta curta com permissão de escrita. Abra yt-media-downloader.exe. Mantenha portable.flag, tools e licenses ao lado dele. O pacote não tem assinatura de editor e pode provocar um aviso do SmartScreen. Mantenha as proteções do Windows ativas.
 
