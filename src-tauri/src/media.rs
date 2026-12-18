@@ -153,7 +153,7 @@ impl Request {
         metadata: bool,
         proxy: &str,
     ) -> Command {
-        let mut cmd = Command::new(tools.join("yt-dlp.exe"));
+        let mut cmd = Command::new(crate::extractor_path(tools));
         let exact = self.selection.as_ref().map(|s| s.selector());
         let label = self.label();
         #[cfg(not(test))]

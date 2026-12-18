@@ -1009,3 +1009,47 @@ impl Queue {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(any(windows, test))]
+pub static ANALYSIS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+#[cfg(any(windows, test))]
+impl Queue {
+    // Serialize activation with queue writes and worker reservation. Never perform
+    // network I/O or wait for a process while holding the queue's task lock.
+    pub fn when_idle<T>(
+        &self,
+        installing: bool,
+        work: impl FnOnce() -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        let _writer = self.disk.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("O aplicativo está fechando.".into());
+        }
+        let tasks = self.tasks.lock().unwrap();
+        if tasks
+            .iter()
+            .any(|t| t.running.is_some() || t.media.state == Status::Active)
+            || !self.preparing.lock().unwrap().idle()
+        {
+            return Ok(None);
+        }
+        let Ok(_access) = ANALYSIS.try_write() else {
+            return Ok(None);
+        };
+        if installing {
+            if tasks.iter().any(|t| t.media.request.private && !t.removed) {
+                return Err("Remova os itens incógnitos antes de reiniciar o aplicativo.".into());
+            }
+            let snapshot = tasks.clone();
+            drop(tasks);
+            self.save(&snapshot)?;
+            self.disarm();
+            return work().map(Some);
+        }
+        let result = work()?;
+        self.preview.clear();
+        self.prepared.clear();
+        Ok(Some(result))
+    }
+}

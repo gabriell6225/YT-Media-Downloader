@@ -1,3 +1,4 @@
+import { setupUpdates } from "./updates";
 import { clock, setupClip } from "./clip";
 import { scheduleField } from "./schedule";
 import "@fontsource-variable/inter";
@@ -148,6 +149,7 @@ function watchLinks() {
   });
 }
 const ready = initPreferences(notify);
+void ready.then(() => setupUpdates(preferences.autoUpdates, notify));
 void ready.then(watchLinks);
 document.addEventListener("preferencesChanged", () => {
   watchLinks();

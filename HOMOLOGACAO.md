@@ -1,6 +1,14 @@
-# Homologação manual da v0.9.7 no Windows x64
+# Homologação manual da v0.9.8 no Windows x64
 
-## Novidades da v0.9.7
+## Novidades da v0.9.8
+
+- [ ] Abra Configurações → Atualizações. Confira as versões e desative a verificação automática. Reinicie, confira a preferência e consulte manualmente.
+- [ ] Instale o yt-dlp oficial com a fila em uso. Confira que a troca espera a liberação. Reinicie, teste a análise e um download, depois restaure a versão incluída.
+- [ ] Em uma cópia portátil de teste fechada, danifique um byte do ZIP salvo em Data/Updates. Reabra e confirme a recuperação. Não toque nos arquivos da instalação de uso pessoal.
+- [ ] Use uma cópia isolada da pasta portátil com qa-client.exe no lugar do executável e Data/Updates contendo latest.json e o instalador como update.exe. Confira a oferta, notas e adiamento. Verifique o pacote, altere um byte da cópia e confirme a rejeição. A edição portátil não executa o instalador.
+- [ ] No Windows descartável execute a atualização NSIS e verifique o executável final, a fila e as preferências preservadas.
+
+## Recursos da v0.9.7
 
 - [ ] Em Novo download teste Simples e Avançado, campos e alças. Rejeite valores inválidos, intervalos invertidos, vazios e fora da duração. Confira a duração e a identificação do trecho na fila.
 - [ ] Baixe trechos autorizados de áudio e vídeo com os dois métodos. Compare duração e início das faixas pelo FFprobe. Confira a reprodução, capa, nomes de arquivo e preservação de trechos diferentes.
@@ -47,7 +55,7 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.9.7
+## Prioridade e tempo de início na v0.9.8
 
 - [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.

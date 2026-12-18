@@ -1,5 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod batch;
+#[cfg(any(windows, test))]
+mod extractor;
+#[cfg(windows)]
+mod updates;
+
+fn extractor_path(tools: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(windows)]
+    if let Some(path) = updates::selected() {
+        return path;
+    }
+    tools.join("yt-dlp.exe")
+}
 mod captions;
 mod engine;
 #[cfg(windows)]
@@ -14,6 +26,7 @@ mod ipc {
         engine::{Action, Queue, Settings},
         media::{Media, Request},
     };
+    use crate::updates;
     use tauri::{Manager, State};
     use tauri_plugin_opener::OpenerExt;
     async fn blocking<T: Send + 'static>(
@@ -238,11 +251,18 @@ mod ipc {
                     let _ = win.set_focus();
                 }
             }))
+            .plugin(tauri_plugin_updater::Builder::new().build())
             .plugin(tauri_plugin_opener::init())
             .plugin(tauri_plugin_clipboard_manager::init())
             .plugin(tauri_plugin_notification::init())
             .setup(move |app| {
                 let dir = app.path().resource_dir()?.join("tools");
+                let data = if portable {
+                    root.join("Data")
+                } else {
+                    app.path().app_local_data_dir()?
+                };
+                app.manage(updates::Channel::open(data, portable));
                 app.manage(if portable {
                     Queue::portable(dir, &root)?
                 } else {
@@ -256,6 +276,11 @@ mod ipc {
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
+                updates::installed,
+                updates::check_extractor,
+                updates::apply_extractor,
+                updates::check_app,
+                updates::apply_app,
                 start_download,
                 schedule_download,
                 session_power,
@@ -280,6 +305,7 @@ mod ipc {
             .run(|app, event| {
                 if matches!(event, tauri::RunEvent::Exit) {
                     app.state::<Queue>().shutdown();
+                    updates::cleanup();
                 }
             });
     }

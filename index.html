@@ -373,6 +373,9 @@
           <button id="statsTab">
             <i data-icon="ChartColumn"></i>Estatísticas
           </button>
+          <button id="updatesTab">
+            <i data-icon="RefreshCw"></i>Atualizações
+          </button>
           <button><i data-icon="Info"></i>Sobre</button>
         </aside>
         <div class="pages">
@@ -660,11 +663,55 @@
               <p>Os arquivos e a fila serão mantidos.</p>
             </div>
           </section>
+          <section hidden id="updates">
+            <h2>Atualizações</h2>
+            <label class="check"
+              ><input type="checkbox" id="autoUpdates" />Verificar ao abrir o
+              aplicativo</label
+            >
+            <p>A instalação só começa com sua confirmação.</p>
+            <div class="card">
+              <div class="updateHeader">
+                <div>
+                  <h4>Aplicativo</h4>
+                  <strong id="appVersion">YT-Media-Downloader</strong>
+                </div>
+                <button id="checkApp">
+                  <i data-icon="RefreshCw"></i>Verificar
+                </button>
+              </div>
+              <p role="status" id="appStatus"></p>
+              <p id="changes" hidden></p>
+              <div class="updateActions" id="appActions" hidden>
+                <button class="primary" id="installApp">
+                  Instalar e reiniciar
+                </button>
+                <button id="laterApp">Mais tarde</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="updateHeader">
+                <div>
+                  <h4>Extrator de mídia</h4>
+                  <strong id="ytVersion">yt-dlp</strong>
+                </div>
+                <button id="checkYt">
+                  <i data-icon="RefreshCw"></i>Verificar
+                </button>
+              </div>
+              <p role="status" id="ytStatus"></p>
+              <div class="updateActions" id="ytActions" hidden>
+                <button class="primary" id="installYt">Atualizar yt-dlp</button>
+                <button id="laterYt">Mais tarde</button>
+              </div>
+              <button id="resetYt" hidden></button>
+            </div>
+          </section>
           <section hidden>
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.9.7 · Candidata</h4>
+              <h4>Versão 0.9.8 · Candidata</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.

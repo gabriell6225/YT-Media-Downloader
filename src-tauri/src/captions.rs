@@ -84,7 +84,7 @@ impl Choice {
             if codes.is_empty() || cancel.load(Ordering::Acquire) {
                 continue;
             }
-            let mut cmd = Command::new(tools.join("yt-dlp.exe"));
+            let mut cmd = Command::new(crate::extractor_path(tools));
             cmd.current_dir(tools)
                 .env("DENO_NO_UPDATE_CHECK", "1")
                 .args([

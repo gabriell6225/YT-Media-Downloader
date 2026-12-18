@@ -7,7 +7,7 @@ Copy-Item src-tauri/target/release/yt-media-downloader.exe $source
 Copy-Item src-tauri/tools,licenses -Destination $source -Recurse
 Copy-Item LICENSE,PORTATIL.md -Destination $source
 New-Item -ItemType File -Path "$source/portable.flag" | Out-Null
-$name = 'YT-Media-Downloader-0.9.7-portable-windows-x64.zip'
+$name = 'YT-Media-Downloader-0.9.8-portable-windows-x64.zip'
 $zip = Join-Path (Resolve-Path artifacts).Path $name
 [IO.Compression.ZipFile]::CreateFromDirectory($source,$zip)
 $dest = Join-Path $folder 'Teste portátil'
