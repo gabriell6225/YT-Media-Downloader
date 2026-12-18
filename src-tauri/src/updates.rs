@@ -24,8 +24,17 @@ const BUSY: &str =
 const FAILED: &str = "O teste do novo yt-dlp falhou. A versão anterior foi mantida.";
 const UNSIGNED: &str = "Assinatura ou versão do pacote inválida. A instalação foi bloqueada.";
 const NO_CHANNEL: &str = "Canal privado · Nenhum pacote disponível nesta pasta.";
-const APP_FEED: Option<&str> = option_env!("YTM_UPDATE_URL");
-const KEY: Option<&str> = option_env!("YTM_UPDATE_PUBKEY");
+const APP_FEED: &str =
+    "https://github.com/gabriell6225/YT-Media-Downloader/releases/latest/download/latest.json";
+// Only the disposable RC client receives this build-time override.
+const QA_KEY: Option<&str> = option_env!("YTM_QA_PUBKEY");
+const KEY: &str = match QA_KEY {
+    Some(key) => key,
+    None => include_str!("../../packaging/updater.pub"),
+};
+fn approved_package(version: &str, url: &str) -> bool {
+    url == format!("https://github.com/gabriell6225/YT-Media-Downloader/releases/download/v{version}/YT-Media-Downloader-{version}-windows-x64-setup.exe")
+}
 struct Runtime {
     version: String,
     dir: tempfile::TempDir,
@@ -299,8 +308,8 @@ async fn discover(
     c: &Channel,
 ) -> Result<Option<tauri_plugin_updater::Update>, String> {
     let local = c.root.join("latest.json");
-    let endpoint = APP_FEED.unwrap_or("https://localhost.invalid/latest.json");
-    if APP_FEED.is_none() && !local.is_file() {
+    let endpoint = APP_FEED;
+    if QA_KEY.is_some() && !local.is_file() {
         return Err(NO_CHANNEL.into());
     }
     let url = url::Url::parse(endpoint).map_err(|_| "Canal inválido.")?;
@@ -311,15 +320,17 @@ async fn discover(
         .updater_builder()
         .endpoints(vec![url])
         .map_err(|_| "Canal inválido.")?
-        .pubkey(KEY.ok_or("Chave de assinatura não configurada.")?.trim())
+        .pubkey(KEY.trim())
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|_| "Não foi possível iniciar o atualizador.")?;
-    let offer = if APP_FEED.is_some() {
-        updater
-            .check()
-            .await
-            .map_err(|_| "Não foi possível consultar o canal do aplicativo.")?
+    let offer = if QA_KEY.is_none() {
+        updater.check().await.map_err(|error| match error {
+            tauri_plugin_updater::Error::ReleaseNotFound => {
+                "Canal público sem versão disponível para consulta."
+            }
+            _ => "Não foi possível consultar o canal do aplicativo.",
+        })?
     } else {
         let manifest =
             serde_json::from_slice(&read(local, 65536)?).map_err(|_| "Manifesto inválido.")?;
@@ -332,6 +343,13 @@ async fn discover(
         .is_some_and(|u| u.download_url.scheme() != "https")
     {
         return Err("O pacote requer HTTPS.".into());
+    }
+    if QA_KEY.is_none()
+        && offer
+            .as_ref()
+            .is_some_and(|u| !approved_package(&u.version, u.download_url.as_str()))
+    {
+        return Err("Origem ou versão do instalador incompatível.".into());
     }
     Ok(offer)
 }
@@ -363,7 +381,7 @@ pub async fn apply_app(
         if !c.portable && q.when_idle(true, || Ok(()))?.is_none() {
             return Err(BUSY.into());
         }
-        let bytes = if APP_FEED.is_some() {
+        let bytes = if QA_KEY.is_none() {
             limited(response(update.download_url.as_str())?, 350 * 1024 * 1024)?
         } else {
             read(c.root.join("update.exe"), 350 * 1024 * 1024)?
@@ -381,4 +399,23 @@ pub async fn apply_app(
         .ok_or(BUSY.into())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_versioned_installers_in_our_repository() {
+        let url = "https://github.com/gabriell6225/YT-Media-Downloader/releases/download/v1.0.0/YT-Media-Downloader-1.0.0-windows-x64-setup.exe";
+        assert!(approved_package("1.0.0", url));
+        assert!(!approved_package("1.0.1", url));
+        for other in [
+            url.replace("https:", "http:"),
+            url.replace("gabriell6225", "other"),
+            format!("{url}?key=value"),
+            url.replace("setup.exe", "portable.zip"),
+        ] {
+            assert!(!approved_package("1.0.0", &other));
+        }
+    }
 }

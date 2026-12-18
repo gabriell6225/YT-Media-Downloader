@@ -101,7 +101,7 @@ export async function setupUpdates(
       status(
         product,
         message,
-        message.startsWith("Canal privado") ? "" : "error",
+        message.startsWith("Canal ") ? "" : "error",
       );
     } finally {
       checking.delete(product);

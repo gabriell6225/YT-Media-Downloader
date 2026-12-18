@@ -1,6 +1,13 @@
-# Homologação manual da v0.9.8 no Windows x64
+# Homologação manual da v0.9.9 no Windows x64
 
-## Novidades da v0.9.8
+## Revisão da v0.9.9 · #16
+
+- [ ] Conferir commit, Actions e SHA-256. Testar atalho, abertura, encerramento, atualização e desinstalação em ambiente descartável. Registrar tamanho e tempos.
+- [ ] Em uma cópia isolada, verificar que só o cliente RC lê o manifesto de teste. Rejeitar troca de versão, chave e bytes alterados. Verificar que o executável final ignora o manifesto local.
+- [ ] Priorizar com a fila cheia, pausar, fechar, retomar, validar conversão e conferir os parciais. Verificar que privados não voltam ao reabrir nem aparecem em estatísticas.
+- [ ] Conferir pendências em DISTRIBUICAO.md antes de abrir o repositório. Registrar evidências sem segredos.
+
+## Atualizações
 
 - [ ] Abra Configurações → Atualizações. Confira as versões e desative a verificação automática. Reinicie, confira a preferência e consulte manualmente.
 - [ ] Instale o yt-dlp oficial com a fila em uso. Confira que a troca espera a liberação. Reinicie, teste a análise e um download, depois restaure a versão incluída.
@@ -55,7 +62,7 @@ Registre a versão do Windows, a escala de tela e o resultado de cada item. Use 
 - [ ] Compare a espera da fonte quando presente, o pedido de conexão, a resolução DNS e o TCP. A resposta criptografada pode ser a negociação TLS. Não some intervalos sobrepostos. Copie apenas as medições, sem títulos, URLs ou caminhos.
 - [ ] Repita no modo incógnito. Não deve haver preparação automática de itens privados nem diagnóstico disponível.
 
-## Prioridade e tempo de início na v0.9.8
+## Prioridade e tempo de início na v0.9.9
 
 - [ ] Antes de atualizar a v0.7.5, siga a seção de instalação abaixo. Confira se a fila, os destinos e as preferências sobreviveram à atualização.
 - [ ] **Primeiro reproduza sem limite global.** Deixe o campo em branco e escolha quatro simultâneos. Adicione 50 vídeos autorizados. Aguarde quatro recebendo dados. Confira que preparar vídeos não aumenta o contador de transferências.

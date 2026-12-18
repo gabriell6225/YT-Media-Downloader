@@ -7,7 +7,7 @@ Copy-Item src-tauri/target/release/yt-media-downloader.exe $source
 Copy-Item src-tauri/tools,licenses -Destination $source -Recurse
 Copy-Item LICENSE,PORTATIL.md -Destination $source
 New-Item -ItemType File -Path "$source/portable.flag" | Out-Null
-$name = 'YT-Media-Downloader-0.9.8-portable-windows-x64.zip'
+$name = 'YT-Media-Downloader-0.9.9-portable-windows-x64.zip'
 $zip = Join-Path (Resolve-Path artifacts).Path $name
 [IO.Compression.ZipFile]::CreateFromDirectory($source,$zip)
 $dest = Join-Path $folder 'Teste portátil'
@@ -43,5 +43,5 @@ Test-PortableWindow $moved
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
 "Portable archive and relocation OK $hash"
-# Reuse an actual v0.9.8 configuration as input to the upgrade exercise.
+# Reuse an actual v0.9.9 configuration as input to the upgrade exercise.
 Copy-Item "$moved/Data/settings.json" "$env:RUNNER_TEMP/ytm-prefs.json"
