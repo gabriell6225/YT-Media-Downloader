@@ -66,6 +66,30 @@ fn inline(text: &str, origin: i64, start: i64, end: i64) -> String {
     out
 }
 
+// FFmpeg's SRT conversion can leave blank rows before or inside the text
+// of automatic captions. Only a new timing line (optionally preceded by
+// its numeric index) starts another cue. Discard empty rows, not the text.
+fn srt_blocks(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut lines = input
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .peekable();
+    while let Some(line) = lines.next() {
+        if line.trim().bytes().all(|b| b.is_ascii_digit())
+            && lines.peek().is_some_and(|next| next.contains("-->"))
+        {
+            continue;
+        }
+        if line.contains("-->") && !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 impl Window {
     // Never modify the downloaded sidecar. Retrying a transfer must not
     // apply the same time shift twice.
@@ -96,6 +120,11 @@ impl Window {
             .trim_start_matches('\u{feff}')
             .replace("\r\n", "\n")
             .replace('\r', "\n");
+        let normalized = if vtt {
+            normalized
+        } else {
+            srt_blocks(&normalized)
+        };
         let mut blocks = normalized
             .split("\n\n")
             .map(|s| s.trim_start_matches('\n'))
@@ -182,6 +211,16 @@ mod tests {
     fn vtt_preserves_settings_and_retimes_inline() {
         let text="WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0\n\nSTYLE\n::cue { color:red }\n\nabc\n16:14.000 --> 16:30.000 align:start\n<c>Olá</c><16:14.999> <16:18.200>teste<16:25.000>";
         assert_eq!(CUT.trim(text,true).unwrap().unwrap(),"WEBVTT\n\nSTYLE\n::cue { color:red }\n\nabc\n00:00:00.000 --> 00:00:10.000 align:start\n<c>Olá</c> <00:00:03.200>teste\n\n");
+    }
+    #[test]
+    fn ffmpeg_empty_rows_before_music_do_not_discard_subtitles() {
+        let source="1070\n00:19:40,968 --> 00:19:40,978\n\n \n\n1071\n00:19:40,978 --> 00:19:45,553\n\n[música]\n\n1072\n00:19:45,553 --> 00:19:45,563\n\n \n\n1073\n00:19:45,563 --> 00:19:47,583\n\n[música]\n";
+        let window = Window {
+            origin: 975000,
+            duration: 213954,
+        };
+        assert_eq!(window.trim(source,false).unwrap().unwrap(),"1\n00:03:25,978 --> 00:03:30,553\n[música]\n\n2\n00:03:30,563 --> 00:03:32,583\n[música]\n\n");
+        assert_eq!(CUT.trim(source, false), Ok(None));
     }
     #[test]
     fn no_speech_and_invalid_input_are_distinct() {
