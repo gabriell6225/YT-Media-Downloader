@@ -64,9 +64,7 @@ impl Queue {
                     .file_name()
                     .and_then(|s| s.to_str())
                     .and_then(|s| s.strip_prefix(".yt-media-"))
-                    .is_some_and(|s| {
-                        !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit() || c == b'-')
-                    })
+                    .is_some_and(|s| valid_work(s, m.id))
                 && m.request.clone().validate().is_ok()
         });
         for task in &mut tasks {
@@ -269,5 +267,23 @@ impl Queue {
         }
         write(&marker, &serde_json::to_vec(root)?)?;
         Ok(q)
+    }
+}
+
+// Legacy folders contained just the task id. Never adopt another task's work.
+fn valid_work(name: &str, id: u64) -> bool {
+    let id = id.to_string();
+    name == id
+        || name.split_once('-').is_some_and(|(stamp, suffix)| {
+            suffix == id && !stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+#[test]
+fn restored_folder_belongs_to_its_task() {
+    assert!(valid_work("1234-8", 8));
+    assert!(valid_work("8", 8));
+    for name in ["9", "-8", "1234-9", "1-2-8", "0-08", "../8", "0-8.tmp"] {
+        assert!(!valid_work(name, 8));
     }
 }

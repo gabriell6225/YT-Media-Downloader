@@ -1,11 +1,11 @@
 {
   "name": "yt-media-downloader",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --experimental-strip-types --test tests/batch.mjs tests/diagnostics.mjs tests/features.mjs",
+    "test": "node --experimental-strip-types --test tests/batch.mjs tests/diagnostics.mjs tests/features.mjs tests/release.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri"

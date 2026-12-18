@@ -1,10 +1,10 @@
-# Prompt para análise de desempenho da v0.9.8
+# Prompt para análise de desempenho da v0.9.9
 
 Copie o texto abaixo para o modelo escolhido. Substitua os campos entre colchetes e cole as medições obtidas em **⋮ → Detalhes → Copiar diagnóstico sem dados pessoais** depois que a transferência começar. Use uma tarefa comum, pois o modo incógnito não registra medições. Se houver falha, informe a etapa e o tipo de erro sem dados pessoais. Não envie o arquivo de histórico.
 
 ---
 
-Atue como especialista em desempenho de aplicações Windows, Rust, Tauri 2, yt-dlp, Deno e FFmpeg. Investigue por que um vídeo que aguardava na fila podia permanecer de 30 a 45 segundos em “Analisando link” após receber prioridade na v0.6.5, inclusive com o limite global desligado. Avalie o comportamento medido na v0.9.8. Quero localizar o gargalo antes de propor novas mudanças.
+Atue como especialista em desempenho de aplicações Windows, Rust, Tauri 2, yt-dlp, Deno e FFmpeg. Investigue por que um vídeo que aguardava na fila podia permanecer de 30 a 45 segundos em “Analisando link” após receber prioridade na v0.6.5, inclusive com o limite global desligado. Avalie o comportamento medido na v0.9.9. Quero localizar o gargalo antes de propor novas mudanças.
 
 Contexto do teste
 
@@ -33,6 +33,6 @@ Interpretação das métricas em ms
 
 Entregue uma tabela por cenário com número de amostras, mediana, mínimo e máximo. Separe a espera pela análise, a liberação da vaga, a inicialização, a seleção de formatos e o intervalo até o primeiro progresso. Explique divergências com o cronômetro, identifique a etapa dominante, diferencie fatos e hipóteses e indique a confiança. Não atribua a demora ao limitador, ao antivírus, à rede ou ao Deno sem evidência. Não invente dados ou resultados de testes.
 
-Se tiver acesso ao repositório, revise a branch candidate/v0.9.8, especialmente src-tauri/src/engine.rs, engine/prepare.rs, engine/bandwidth.rs dentro de src-tauri/src, preview.rs, media.rs e src/diagnostics.ts. Verifique concorrência, consultas duplicadas, expiração, cancelamento, tentativas, latência de rede e leitura dos eventos. Para cada recomendação, cite evidências, arquivo e função quando verificáveis, impacto esperado, risco e teste de confirmação. Se faltar evidência, proponha a menor medição adicional que diferencie as duas causas mais prováveis.
+Se tiver acesso ao repositório, revise a branch candidate/v0.9.9, especialmente src-tauri/src/engine.rs, engine/prepare.rs, engine/bandwidth.rs dentro de src-tauri/src, preview.rs, media.rs e src/diagnostics.ts. Verifique concorrência, consultas duplicadas, expiração, cancelamento, tentativas, latência de rede e leitura dos eventos. Para cada recomendação, cite evidências, arquivo e função quando verificáveis, impacto esperado, risco e teste de confirmação. Se faltar evidência, proponha a menor medição adicional que diferencie as duas causas mais prováveis.
 
 Faça apenas análise e proponha até três ações em ordem de prioridade. Preserve a interface atual, o teto global, a retomada dos parciais e a privacidade. Não altere arquivos, configurações ou proteções do Windows. Não solicite cookies, credenciais, URLs assinadas nem o histórico da fila.
