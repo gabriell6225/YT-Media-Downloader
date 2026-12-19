@@ -5,6 +5,7 @@ mod clip;
 pub use automation::PowerStatus;
 pub use clip::Clip;
 mod prepare;
+mod private_work;
 pub use prepare::{Candidate, Interest};
 mod library;
 mod music;
@@ -96,6 +97,7 @@ pub struct Queue {
     governor: bandwidth::Governor,
     default_folder: PathBuf,
     store: Option<PathBuf>,
+    private_work: Arc<Mutex<private_work::PrivateWork>>,
     pub(crate) preview: Arc<crate::preview::Probe>,
     prepared: Arc<crate::preview::Probe>,
     preparing: Arc<Mutex<prepare::Pool>>,
@@ -121,6 +123,7 @@ impl Queue {
             picked: Default::default(),
             governor: Default::default(),
             settings: Arc::new(Mutex::new(Settings::defaults(folder.clone()))),
+            private_work: Arc::new(Mutex::new(private_work::PrivateWork::new(&folder))),
             default_folder: folder,
             store: None,
             preview: Default::default(),
@@ -133,6 +136,16 @@ impl Queue {
             save_pending: Default::default(),
             power: Default::default(),
             stopping: Default::default(),
+        }
+    }
+    pub fn retry_private_cleanup(&self) -> bool {
+        self.private_work.lock().unwrap().retry()
+    }
+    fn release_work(&self, work: &std::path::Path, private: bool) {
+        if private {
+            self.private_work.lock().unwrap().release(work);
+        } else {
+            let _ = fs::remove_dir_all(work);
         }
     }
     pub fn list(&self) -> Vec<Media> {
@@ -259,7 +272,11 @@ impl Queue {
         }
         if let Err(e) = result.and_then(|_| self.save(&tasks)) {
             for task in tasks.drain(before..) {
-                let _ = fs::remove_dir(task.work);
+                if task.media.request.private {
+                    self.release_work(&task.work, true);
+                } else {
+                    let _ = fs::remove_dir(task.work);
+                }
             }
             return Err(e);
         }
@@ -318,8 +335,17 @@ impl Queue {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let work = folder.join(format!(".yt-media-{stamp}-{id}"));
-        fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
+        let work = if request.private {
+            self.private_work
+                .lock()
+                .unwrap()
+                .create()
+                .map_err(|_| "Não foi possível preparar o temporário privado.")?
+        } else {
+            let work = folder.join(format!(".yt-media-{stamp}-{id}"));
+            fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
+            work
+        };
         let mut media = Media::new(id, request);
         media.destination = folder;
         media.position = item.position;
@@ -383,7 +409,7 @@ impl Queue {
             .iter()
             .filter(|t| t.media.request.private && t.running.is_none())
         {
-            let _ = fs::remove_dir_all(&t.work);
+            self.release_work(&t.work, true);
         }
         tasks.retain(|t| !t.media.request.private);
     }
@@ -506,7 +532,7 @@ impl Queue {
                     w.unpark()
                 }
             } else if task.removed && task.media.state != Status::Done {
-                cleanup.push(task.work.clone());
+                cleanup.push((task.work.clone(), m.request.private));
             }
         }
         tasks.retain(|t| !t.removed || t.running.is_some());
@@ -515,8 +541,8 @@ impl Queue {
         let saved = self.save(&snapshot);
         drop(writer);
         self.pump();
-        for path in cleanup {
-            let _ = fs::remove_dir_all(path);
+        for (path, private) in cleanup {
+            self.release_work(&path, private);
         }
         saved
     }
@@ -711,8 +737,8 @@ impl Queue {
                 tasks.retain(|t| !t.removed || t.running.is_some());
                 drop(tasks);
                 queue.pump();
-                if cleanup {
-                    let _ = fs::remove_dir_all(&work);
+                if cleanup || (m.request.private && queue.stopping.load(Ordering::Acquire)) {
+                    queue.release_work(&work, m.request.private);
                 }
                 queue.persist_latest();
             });

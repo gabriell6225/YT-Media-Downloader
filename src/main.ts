@@ -1,4 +1,4 @@
-import { setupUpdates } from "./updates";
+import { setupUpdates, installedAppVersion } from "./updates";
 import { clock, setupClip } from "./clip";
 import { scheduleField } from "./schedule";
 import "@fontsource-variable/inter";
@@ -151,6 +151,18 @@ function watchLinks() {
 const ready = initPreferences(notify);
 void ready.then(() => setupUpdates(preferences.autoUpdates, notify));
 void ready.then(watchLinks);
+if (isTauri()) {
+  let checkingCleanup = false;
+  const checkCleanup = async () => {
+    if (checkingCleanup) return;
+    checkingCleanup = true;
+    try { $("#privateCleanupNote").hidden = !(await invoke<boolean>("retry_private_cleanup")); }
+    catch { /* A closing window may no longer have IPC. */ }
+    finally { checkingCleanup = false; }
+  };
+  void checkCleanup();
+  window.setInterval(checkCleanup, 5000);
+}
 document.addEventListener("preferencesChanged", () => {
   watchLinks();
   render();
@@ -507,7 +519,7 @@ copyTiming.onclick = async () => {
   }
 };
 function showDetails(m: Media) {
-  const report = diagnostics(m);
+  const report = diagnostics(m, installedAppVersion);
   $("#performance").hidden = !report;
   if ($("#measurements").textContent !== report)
     $("#measurements").textContent = report;
