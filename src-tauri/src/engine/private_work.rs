@@ -173,12 +173,12 @@ mod tests {
         fs::write(&completed, b"done").unwrap();
         let sidecar = work.parent().unwrap().join("user-note");
         fs::write(&sidecar, b"leave").unwrap();
-        assert_eq!(MAGIC, fs::read(work.parent().unwrap().join(OWNER)).unwrap());
         assert!(!owner.recover());
         let mut other = PrivateWork::new(temp.path());
         assert!(!other.recover());
         assert!(work.join("fixture-title-and-id.mp4.part").is_file());
         drop(owner); // no clean shutdown
+        assert_eq!(MAGIC, fs::read(work.parent().unwrap().join(OWNER)).unwrap());
         assert!(!other.recover());
         assert!(!work.exists());
         for keep in [stranger, completed, ordinary.join("normal.part"), sidecar] {
