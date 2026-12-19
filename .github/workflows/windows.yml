@@ -1,8 +1,9 @@
 name: Windows x64 candidate
 on:
   push:
-    branches: [main]
+    branches: [main, candidate/v0.9.10]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -22,6 +23,13 @@ jobs:
         with:
           node-version: '24.22.3'
           package-manager-cache: false
+      - name: Read package version
+        id: app_version
+        run: |
+          $appVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($appVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Invalid package version' }
+          "version=$appVersion" | Add-Content $env:GITHUB_OUTPUT
+          "YTM_PACKAGE_VERSION=$appVersion" | Add-Content $env:GITHUB_ENV
       - name: Windows x64 and MSVC
         id: host
         run: |
@@ -46,6 +54,9 @@ jobs:
       - name: Verify pinned tools, PE architecture and versions
         id: tools
         run: ./packaging/prepare-tools.ps1 | Tee-Object artifacts/tools.log
+      - name: Measure yt-dlp startup without media traffic
+        id: startup
+        run: ./packaging/measure-startup.ps1 | Tee-Object artifacts/startup.log
       - name: Rust format
         id: fmt
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
@@ -58,6 +69,12 @@ jobs:
       - name: Native backend, codecs, queue and Windows jobs
         id: tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol -- --include-ignored --nocapture --test-threads=1 2>&1 | Tee-Object artifacts/tests.log
+      - name: Ephemeral candidate signing identity
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'candidate.key'
+          & ./node_modules/.bin/tauri.cmd signer generate --ci -w $key | Out-Null
+          if ($LASTEXITCODE) {throw 'Key generation failed'}
+          if ($env:YTM_QA_PUBKEY) { throw "Unexpected signing override" }
       - name: Tauri release and NSIS
         id: build
         run: npm run tauri build -- --ci --bundles nsis -- --locked 2>&1 | Tee-Object artifacts/build.log
@@ -65,6 +82,16 @@ jobs:
         id: install
         timeout-minutes: 6
         run: ./packaging/test-installer.ps1 | Tee-Object artifacts/install.log
+      - name: Package portable ZIP, launch, move and reopen
+        id: portable
+        timeout-minutes: 6
+        run: ./packaging/portable.ps1 | Tee-Object artifacts/portable.log
+      - name: Signed update and NSIS upgrade
+        id: upgrade
+        env:
+          YTM_DISPOSABLE_CI: "1"
+        timeout-minutes: 8
+        run: ./packaging/test-update.ps1 | Tee-Object artifacts/upgrade.log
       - name: Public CC BY video, no authentication
         id: external
         timeout-minutes: 4
@@ -76,10 +103,11 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
           $report = "artifacts/report.md"
-          "# v0.2.0 - Windows x64 - candidata a homologação manual" | Set-Content $report
+          Copy-Item PORTATIL.md,HOMOLOGACAO.md,PROMPT-DESEMPENHO.md artifacts/
+          "# v$env:YTM_PACKAGE_VERSION - Windows x64 - candidata a homologação manual" | Set-Content $report
           "Commit $env:GITHUB_SHA - $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" | Add-Content $report
           $results = $env:OUTCOMES | ConvertFrom-Json -AsHashtable
-          foreach ($id in 'host','frontend','tools','fmt','check','lint','tests','build','install','external') {
+          foreach ($id in 'host','frontend','tools','startup','fmt','check','lint','tests','build','install','portable','upgrade','external') {
             $status = switch ($results[$id].outcome) {
               'success' {'APROVADO'}
               'failure' {'REPROVADO'}
@@ -92,14 +120,14 @@ jobs:
           foreach ($file in Get-ChildItem artifacts/*.log) {
             $text = (Get-Content $file.FullName -Raw) -replace [regex]::Escape($env:GITHUB_WORKSPACE),'[project]' -replace [regex]::Escape($env:USERPROFILE),'[profile]' -replace [regex]::Escape($env:RUNNER_TEMP),'[temp]'
             $text -replace '(?i)(https?://[^ /?]+/[^ ?\s]+)\?\S+','$1?[redacted]' | Set-Content $file.FullName
-            $text -split "`n" | Where-Object { $_ -match '^(test .* \.\.\.|test result:|Version |Installer |MP[34]:|WEBM:)' } | ForEach-Object { "- $_" | Add-Content $report }
+            $text -split "`n" | Where-Object { $_ -match '^(test .* \.\.\.|test result:|Version |Startup |Queued priority acquired slot|Installer |MP[34]:|WEBM:)' } | ForEach-Object { "- $_" | Add-Content $report }
           }
           Get-Content $report | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Upload candidate or diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: YT-Media-Downloader-0.2.0-candidate-windows-x64
+          name: YT-Media-Downloader-${{ steps.app_version.outputs.version || 'unknown' }}-candidate-windows-x64
           path: artifacts/
           if-no-files-found: error
           retention-days: 14
