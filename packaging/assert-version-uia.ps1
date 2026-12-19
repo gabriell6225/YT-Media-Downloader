@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'This is a GitHub-hosted packaging check, not a tool for a user desktop.'
 }
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch [System.IO.IOException] {}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
 
 function Wait-Ui([scriptblock]$Query, [string]$Label, [int]$Seconds = 8) {
@@ -44,6 +45,57 @@ function Find-Visible($Scope, $Property, [string]$Value, [switch]$Button) {
         if (!$element.Current.IsOffscreen) { $element }
     }
 }
+function Send-FocusedEnter($Button, [string]$Name) {
+    $current = $Button.Current
+    $patterns = $Button.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }
+    $details = "id=$($current.AutomationId); type=$($current.ControlType.ProgrammaticName); " +
+        "enabled=$($current.IsEnabled); focusable=$($current.IsKeyboardFocusable); patterns=$($patterns -join ',')"
+    try {
+        if (!$current.IsEnabled -or !$current.IsKeyboardFocusable -or $current.IsOffscreen) {
+            throw 'The visible button cannot take keyboard focus.'
+        }
+        if (!('YtmPackageUiFocus' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class YtmPackageUiFocus {
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint owner);
+
+    public static bool IsOwnedBy(IntPtr hwnd, uint pid) {
+        uint owner;
+        return hwnd != IntPtr.Zero && GetWindowThreadProcessId(hwnd, out owner) != 0 && owner == pid;
+    }
+}
+'@
+        }
+        if (![YtmPackageUiFocus]::IsOwnedBy($appHwnd, $AppId)) { throw 'App no longer owns the target HWND.' }
+        if ([YtmPackageUiFocus]::GetForegroundWindow() -ne $appHwnd) {
+            # Ask Windows normally; do not send input if the request is refused.
+            [void][YtmPackageUiFocus]::SetForegroundWindow($appHwnd)
+        }
+        $null = Wait-Ui { [YtmPackageUiFocus]::GetForegroundWindow() -eq $appHwnd } 'packaged window in foreground' 3
+        $Button.SetFocus()
+        $focusedButton = {
+            $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+            $null -ne $focused -and [System.Windows.Automation.Automation]::Compare($Button, $focused) -and
+                $Button.Current.IsEnabled -and !$Button.Current.IsOffscreen -and
+                [YtmPackageUiFocus]::IsOwnedBy($appHwnd, $AppId) -and
+                [YtmPackageUiFocus]::GetForegroundWindow() -eq $appHwnd
+        }
+        $null = Wait-Ui $focusedButton "keyboard focus on '$Name'" 3
+        if (!(& $focusedButton)) { throw 'Focus changed before Enter could be sent.' }
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        "Sent Enter to verified button '$Name' ($details)."
+    } catch {
+        throw "No usable native action for '$Name' ($details): $($_.Exception.Message)"
+    }
+}
+
 function Click-Button([string]$Name, [string]$Identifier = '', $Scope = $null) {
     if ($null -eq $Scope) { $Scope = $window }
     $button = Wait-Ui {
@@ -54,14 +106,16 @@ function Click-Button([string]$Name, [string]$Identifier = '', $Scope = $null) {
         $matchesByName = @(Find-Visible $Scope ([System.Windows.Automation.AutomationElement]::NameProperty) $Name -Button)
         if ($matchesByName.Count -eq 1) { return $matchesByName[0] }
     } "button $Name"
-    $pattern = $null
+    [object]$pattern = $null
     if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
         $pattern.Invoke()
+        "Requested '$Name' via UIA Invoke."
     } elseif ($Name -eq 'Mais opções' -and
         $button.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
         $pattern.Expand()
+        "Requested '$Name' via UIA Expand."
     } else {
-        throw "Button has no native action: $Name."
+        Send-FocusedEnter $button $Name
     }
 }
 function Read-Displayed([string]$Expected, [int]$Seconds = 8) {
@@ -78,13 +132,17 @@ if ($app.SessionId -ne (Get-Process -Id $PID).SessionId -or
     $app.ProcessName -ne 'yt-media-downloader' -or !$app.Path.StartsWith($temp, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'The target is not the packaged app in this Windows session.'
 }
-$window = Wait-Ui {
+$packagedWindow = Wait-Ui {
     $app.Refresh()
     if ($app.HasExited) { throw "Application exited before the UI check: $($app.ExitCode)" }
-    if ($app.MainWindowHandle -and $app.Responding -and $app.MainWindowTitle -eq 'YT-Media-Downloader') {
-        [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $handle = $app.MainWindowHandle
+    if ($handle -and $app.Responding -and $app.MainWindowTitle -eq 'YT-Media-Downloader') {
+        $element = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if ($null -ne $element) { [pscustomobject]@{ Handle = $handle; Element = $element } }
     }
 } 'responsive packaged window' 20
+$window = $packagedWindow.Element
+$appHwnd = $packagedWindow.Handle
 if ($window.Current.ProcessId -ne $AppId) { throw 'Accessibility root belongs to a different process.' }
 "Attached to packaged window through native UI Automation ($Edition)."
 
