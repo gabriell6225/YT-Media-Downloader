@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="220" viewBox="0 0 880 220" role="img" aria-labelledby="title description">
+  <title id="title">Tempo mediano para executar yt-dlp --version</title>
+  <desc id="description">Em cinco rodadas no Windows x64, o executável único levou 1.949 ms e a distribuição descompactada levou 519 ms. Redução de 73,4%.</desc>
+  <defs>
+    <linearGradient id="purple"><stop stop-color="#aa85ff"/><stop offset="1" stop-color="#8351f4"/></linearGradient>
+  </defs>
+  <rect width="880" height="220" rx="18" fill="#181821"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif" fill="#f6f5ff">
+    <text x="32" y="42" font-size="22" font-weight="700">Inicialização do yt-dlp</text>
+    <text x="848" y="41" font-size="16" text-anchor="end" fill="#c9c6df">Windows x64  ·  5 rodadas  ·  menor é melhor</text>
+    <path d="M32 62H848" stroke="#393847"/>
+    <g font-size="17">
+      <text x="32" y="105">Executável único</text>
+      <text x="32" y="159">Descompactado</text>
+      <rect x="205" y="86" width="530" height="26" rx="6" fill="#777690"/>
+      <rect x="205" y="140" width="141.14" height="26" rx="6" fill="url(#purple)"/>
+      <g font-weight="700" font-size="19">
+        <text x="751" y="106">1.949 ms</text>
+        <text x="363" y="160">519 ms</text>
+      </g>
+    </g>
+    <text x="205" y="198" font-weight="600" font-size="17" fill="#54edbc">1.430 ms a menos por chamada na mediana (−73,4%)</text>
+  </g>
+</svg>
