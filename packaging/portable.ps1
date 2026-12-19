@@ -42,8 +42,7 @@ for ($i=0; $i -lt 15; $i++) {
 }
 Test-PortableWindow $moved
 if ($env:GITHUB_ACTIONS -eq 'true') {
-    node "$PSScriptRoot/test-version-ui.mjs" "$moved/yt-media-downloader.exe" $version portable
-    if ($LASTEXITCODE) { throw 'Portable version UI regression' }
+    & "$PSScriptRoot/test-version-ui.ps1" -Executable "$moved/yt-media-downloader.exe" -Version $version -Edition portable
 }
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
