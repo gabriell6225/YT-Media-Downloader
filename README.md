@@ -152,6 +152,25 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --release -- --include-
 O teste de integração usa as ferramentas locais para gerar amostras, controlar a fila, converter para MP3, selecionar MP4/WebM e verificar a preservação de arquivos existentes. O carregamento de mídia local por fixture só existe na compilação de teste. A execução com fixtures não verifica o acesso ao YouTube. Mudanças no serviço podem requerer atualização das ferramentas.
 
 
+### Checklist de desempenho e instalação da 0.9.10
+
+Os tamanhos e os testes do instalador são da execução [Windows x64 candidate #25](https://github.com/gabriell6225/YT-Media-Downloader/actions/runs/50397459816), no commit `08959a8`. O teste local de abertura foi feito separadamente em uma cópia da 0.9.10 com dados de QA isolados.
+
+| Item | Evidência |
+| --- | --- |
+| Instalador Windows x64 `.exe` | 107.476.670 bytes (102,50 MiB). |
+| Portátil Windows x64 `.zip` | 145.446.974 bytes (138,71 MiB). Abriu e voltou a abrir depois de mover a pasta no CI. |
+| Pacote de QA do Actions | 259.124.115 bytes (247,12 MiB). Inclui os dois pacotes, o cliente de QA e os relatórios; não é o ZIP portátil da release. |
+| Atalho no Windows local | 5/5 aberturas; mediana de 689 ms (649 a 772 ms), do atalho de QA até a interface utilizável, com cache preservado e verificação a cada 100 ms. Não é medição após reiniciar o Windows. |
+| Atalho e instalação no CI | Atalho instalado abriu o WebView2 responsivo em 1.614 ms, com verificação a cada segundo. A instalação silenciosa levou 15.479 ms no runner. Os tempos não são diretamente comparáveis com o teste local. |
+| Atualização do aplicativo | No CI, o cliente descartável 0.9.10-rc.1 atualizou para 0.9.10 por um canal de QA assinado e preservou as preferências e a fila **vazia**. Isso é independente da atualização do yt-dlp. |
+| Desinstalação | No CI, a desinstalação silenciosa removeu o executável e o yt-dlp instalado, mas preservou o arquivo de mídia de teste fora da instalação. |
+
+A medição de `yt-dlp --version` no CI teve medianas de 519 ms na distribuição usada pela 0.9.10 e 1.949 ms na usada pela 0.6.5. Isso mede a inicialização do extrator, não a abertura do app nem a velocidade do download.
+
+**Ainda falta para a 1.0:** repetir a atualização de 0.9.10 para a candidata 1.0 com uma tarefa pausada e outra concluída. Conferir fila, preferências, histórico, arquivos e retomada. Os números acima são da 0.9.10, não do pacote final da 1.0.
+
+
 ## Distribuição
 
 A aplicação usa GPL-3.0-only. Consulte [LICENSE](LICENSE). Os utilitários independentes mantêm suas licenças em [licenses](licenses/ThirdParty.txt). A distribuição usa yt-dlp 2026.12.06, Deno 2.9.9 e FFmpeg/FFprobe n9.1-34-g0cad0744d7 compartilhados. Antes de redistribuir os binários, confira as obrigações de disponibilização dos fontes correspondentes e das licenças de terceiros.
