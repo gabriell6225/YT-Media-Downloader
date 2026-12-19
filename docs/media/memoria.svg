@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="442" viewBox="0 0 880 442" role="img" aria-labelledby="title desc">
+  <title id="title">Pico de memória durante os downloads em MiB</title>
+  <desc id="desc">Mediana dos picos de três repetições por vídeo para YT Media Downloader, Open Video Downloader e Stacher, respectivamente. Caminandes 2, 526, 1180 e 1474 MiB. Caminandes 3, 526, 1172 e 1504 MiB. Charge, 535, 1230 e 1505 MiB.</desc>
+  <rect width="880" height="442" rx="18" fill="#181821"/>
+  <g font-family="Segoe UI,Arial,sans-serif" fill="#fafaff">
+    <text x="30" y="42" font-size="23" font-weight="700">Pico de memória durante os downloads</text>
+    <text x="850" y="42" font-size="16" text-anchor="end" fill="#c9c6df">Mediana de 3 medições · MiB</text>
+    <rect x="30" y="71" width="14" height="14" rx="4" fill="#b99aff"/>
+    <text x="53" y="84" font-size="17">YT Media Downloader 0.9.10</text>
+    <rect x="332" y="71" width="14" height="14" rx="4" fill="#64d6ce"/>
+    <text x="355" y="84" font-size="17">Open Video Downloader 3.2.1</text>
+    <rect x="655" y="71" width="14" height="14" rx="4" fill="#8996bc"/>
+    <text x="678" y="84" font-size="17">Stacher 7.1.14</text>
+    <path d="M30 106h820" stroke="#3c3b4a"/>
+    <text x="30" y="167" font-size="18" font-weight="600">Caminandes 2</text>
+    <rect x="185" y="123" width="194.8" height="18" rx="4" fill="#b99aff"/>
+    <text x="849" y="138" text-anchor="end" font-size="18" fill="#b99aff" font-weight="600">526,39</text>
+    <rect x="185" y="152" width="436.6" height="18" rx="4" fill="#64d6ce"/>
+    <text x="849" y="167" text-anchor="end" font-size="18" fill="#64d6ce" font-weight="600">1.180,09</text>
+    <rect x="185" y="181" width="545.4" height="18" rx="4" fill="#8996bc"/>
+    <text x="849" y="196" text-anchor="end" font-size="18" fill="#8996bc" font-weight="600">1.474,11</text>
+    <path d="M30 216h820" stroke="#3c3b4a"/>
+    <text x="30" y="277" font-size="18" font-weight="600">Caminandes 3</text>
+    <rect x="185" y="233" width="194.7" height="18" rx="4" fill="#b99aff"/>
+    <text x="849" y="248" text-anchor="end" font-size="18" fill="#b99aff" font-weight="600">526,29</text>
+    <rect x="185" y="262" width="433.7" height="18" rx="4" fill="#64d6ce"/>
+    <text x="849" y="277" text-anchor="end" font-size="18" fill="#64d6ce" font-weight="600">1.172,04</text>
+    <rect x="185" y="291" width="556.7" height="18" rx="4" fill="#8996bc"/>
+    <text x="849" y="306" text-anchor="end" font-size="18" fill="#8996bc" font-weight="600">1.504,48</text>
+    <path d="M30 326h820" stroke="#3c3b4a"/>
+    <text x="30" y="387" font-size="18" font-weight="600">Charge</text>
+    <rect x="185" y="343" width="197.9" height="18" rx="4" fill="#b99aff"/>
+    <text x="849" y="358" text-anchor="end" font-size="18" fill="#b99aff" font-weight="600">534,96</text>
+    <rect x="185" y="372" width="455.1" height="18" rx="4" fill="#64d6ce"/>
+    <text x="849" y="387" text-anchor="end" font-size="18" fill="#64d6ce" font-weight="600">1.229,98</text>
+    <rect x="185" y="401" width="556.7" height="18" rx="4" fill="#8996bc"/>
+    <text x="849" y="416" text-anchor="end" font-size="18" fill="#8996bc" font-weight="600">1.504,67</text>
+  </g>
+</svg>
