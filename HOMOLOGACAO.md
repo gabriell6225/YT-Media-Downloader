@@ -1,4 +1,12 @@
-# Homologação manual da v0.9.10 no Windows x64
+# Homologação manual no Windows x64
+
+## Transição 0.9.10 → 1.0.0
+
+- [ ] Use um perfil de teste ou máquina de QA, não a instalação de uso diário. Confira commit, nome, versão e SHA-256 dos pacotes.
+- [ ] No instalador real da 0.9.10, prepare uma tarefa concluída, uma tarefa pausada com dados parciais e preferências fáceis de reconhecer. Guarde evidências da fila e dos arquivos.
+- [ ] Atualize com o instalador da 1.0.0 e confirme versão, histórico, preferências e mídia concluída. Retome o parcial, confira o arquivo final e valide a reprodução.
+- [ ] Teste também a instalação limpa, atalhos, edição portátil e desinstalação sem apagar a mídia de teste.
+- [ ] Mantenha separado o smoke test do CI: ele usa um cliente de QA de versão inferior e fila vazia; não substitui a migração de uma instalação real da 0.9.10.
 
 ## Revisão da v0.9.10 · #16
 
