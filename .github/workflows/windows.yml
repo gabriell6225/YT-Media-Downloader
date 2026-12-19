@@ -3,13 +3,35 @@ on:
   push:
     branches: [main, candidate/v0.9.10]
   workflow_dispatch:
+    inputs:
+      uia_legacy_probe:
+        description: 'Run only the short native UI Automation control (archived installer; no build)'
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  uia-legacy-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.uia_legacy_probe == true
+    name: Native UI Automation probe (archived installer)
+    runs-on: windows-2025
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Observe known legacy versions through the actual installed window
+        env:
+          YTMD_ARTIFACT_TOKEN: ${{ github.token }}
+        run: ./packaging/probe-version-uia.ps1
   validate:
+    if: github.event_name != 'workflow_dispatch' || inputs.uia_legacy_probe != true
     runs-on: windows-2025
     timeout-minutes: 55
     env:
