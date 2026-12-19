@@ -11,6 +11,8 @@ impl Queue {
     pub fn restore(tools: PathBuf, default: PathBuf, dir: PathBuf) -> std::io::Result<Self> {
         fs::create_dir_all(&dir)?;
         let mut q = Queue::new(tools, default);
+        q.private_work = Arc::new(Mutex::new(private_work::PrivateWork::new(&dir)));
+        q.private_work.lock().unwrap().recover();
         q.store = Some(dir.join("queue.json"));
         let settings = dir.join("settings.json");
         if settings.exists() {

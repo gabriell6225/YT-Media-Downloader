@@ -1,10 +1,10 @@
 import type { Media } from "./queue";
 
 // Only numeric metrics and fixed labels are allowed on the clipboard.
-export function diagnostics(m: Media): string {
+export function diagnostics(m: Media, appVersion?: string): string {
   const t = m.timing;
   if (m.private || !t) return "";
-  const lines = ["YT-Media-Downloader v0.9.10 · Desempenho"];
+  const lines = [`YT-Media-Downloader ${appVersion ? "v" + appVersion : "(versão indisponível)"} · Desempenho`];
   const ms = (label: string, value?: number | null) => {
     if (typeof value === "number" && Number.isFinite(value))
       lines.push(label + " · " + value + " ms");

@@ -14,6 +14,8 @@ interface Offer {
 const el = (id: string) => document.getElementById(id)!;
 const button = (id: string) => el(id) as HTMLButtonElement;
 
+// Same Tauri package version used by Updates, About and copied diagnostics.
+export let installedAppVersion: string | undefined;
 export async function setupUpdates(
   auto: boolean,
   notify: (message: string) => void,
@@ -151,6 +153,8 @@ export async function setupUpdates(
   }
   try {
     installed = await invoke<Installed>("installed");
+    installedAppVersion = installed.app;
+    el("aboutVersion").textContent = "Versão " + installed.app;
   } catch {
     notify("Falha ao consultar as versões instaladas.");
     return;
