@@ -21,7 +21,7 @@
 - Em **Novo download**, aguarde a prévia de um vídeo ou música com duração conhecida. Marque **Recortar mídia** e mova as duas alças ou informe início e fim em MM:SS ou HH:MM:SS. A duração indicada é a solicitada, em segundos inteiros. Escolha legendas SRT ou VTT para acompanhar o trecho. A sincronização considera o quadro inicial efetivo no modo Rápido. Se faltar uma legenda ou não houver falas no trecho, confira o aviso em Detalhes.
 - **Preciso** recodifica para cortar próximo dos instantes pedidos. MP4 e MKV usam MPEG-4 Parte 2 e AAC, WebM usa VP9 e Opus. Codec, qualidade e tamanho podem mudar. Pequenas diferenças de duração dependem de quadros e pacotes.
 - **Rápido** copia os fluxos na etapa de corte. A conversão do formato selecionado ainda pode ser necessária. Vídeos podem incluir imagens anteriores ao início por causa dos quadros-chave. Para conteúdo sensível use Preciso e confira o resultado. Original e Original otimizado só permitem Rápido.
-- O yt-dlp baixa a mídia completa na pasta temporária da tarefa para preservar o limite global, a fila e a retomada. Reserve espaço para a fonte e o trecho. O FFmpeg faz o recorte e o FFprobe verifica a saída antes da publicação. A pasta temporária é removida após o sucesso. Remova uma tarefa malsucedida para eliminar os temporários. Os nomes distinguem os intervalos e métodos.
+- O yt-dlp baixa a mídia completa na pasta temporária da tarefa para preservar o limite global, a fila e a retomada. Reserve espaço para a fonte e o trecho. O FFmpeg faz o recorte e o FFprobe verifica a saída antes da publicação. O app tenta remover a pasta temporária após o sucesso. Se a tarefa falhar, remova-a pela interface para solicitar a limpeza. Não apague os temporários de tarefas que ainda pretende retomar. Os nomes distinguem os intervalos e métodos.
 
 ## Recursos da v0.9.6
 
@@ -69,7 +69,7 @@ Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização p
 - O item prioritário vai para o topo. Se não houver vaga, o aplicativo devolve à fila uma transferência comum com menos progresso e preserva seus arquivos parciais. Não interrompe a montagem final. Só uma prioridade fica ativa. Para desfazer, use Remover prioridade. Sem limite global, o aplicativo prioriza a ordem e não restringe a banda dos demais.
 - O backend Rust usa uma conexão local temporária em 127.0.0.1 por processo de download. O yt-dlp usa CONNECT para HTTPS nos domínios permitidos. O Rust controla a entrega de bytes criptografados sem abrir o TLS. Conexões da mesma tarefa compartilham uma cota. O limite se aplica às transferências da fila, não à consulta inicial de links, à interface ou a outros aplicativos. Cabeçalhos, buffers e médias do sistema podem causar diferenças instantâneas.
 - Em Configurações → Downloads, ative a inclusão de metadados em novos arquivos. O yt-dlp usa o que a fonte fornecer, inclusive artista, álbum e miniatura quando o formato aceita. Em WebM a opção inclui apenas texto. Original não recebe alterações. Desativar evita adicionar metadados, mas não apaga dados presentes na própria fonte nem em arquivos já baixados.
-- O ícone de chapéu e óculos ativa o modo incógnito para novas tarefas, inclusive em lote. Elas aparecem nesta sessão, sem entrar no histórico persistente da fila. Ao fechar normalmente, o app descarta tarefas privadas incompletas e seus temporários. Arquivos concluídos e respectivos metadados permanecem no disco. O modo não oferece anonimato de rede. O sistema, o WebView e interrupções inesperadas ainda podem deixar vestígios.
+- O ícone de chapéu e óculos ativa o modo incógnito para novas tarefas, inclusive em lote. Elas aparecem na sessão, mas não entram no histórico persistente nem nas estatísticas. Ao fechar normalmente, o app descarta os itens privados da fila e tenta limpar os temporários após interromper as tarefas. Arquivos bloqueados ou interrupções podem deixar restos. Mídias concluídas e seus metadados permanecem no disco. O modo incógnito não oferece anonimato na rede nem impede rastros do Windows ou do WebView.
 - Limpar concluídos pede confirmação e retira todos os itens concluídos do histórico, preservando os arquivos e as demais tarefas.
 
 ## Playlists e lotes
@@ -90,7 +90,11 @@ Consulte o [guia de uso e versão portátil](PORTATIL.md) para a organização p
 
 ## Uso
 
-Baixe o artefato de uma execução bem-sucedida do [GitHub Actions](https://github.com/gabriell6225/YT-Media-Downloader/actions/workflows/windows.yml). Extraia o ZIP e compare o resultado de `Get-FileHash ./*.exe -Algorithm SHA256` com `SHA256SUMS.txt`. Execute o instalador e abra o aplicativo pelo menu Iniciar. Cole o link, selecione o formato e a qualidade e inicie o download. Use apenas conteúdo que tenha autorização para baixar.
+**Candidata 0.9.10 (homologação):** baixe o artefato da execução bem-sucedida de [Windows x64 candidate](https://github.com/gabriell6225/YT-Media-Downloader/actions/workflows/windows.yml) para o commit testado. Extraia o pacote de QA e use apenas o instalador candidato ou o ZIP portátil indicado no relatório. Confira o SHA-256 do arquivo escolhido no `SHA256SUMS.txt`. Não redistribua o pacote de QA.
+
+**Versão estável (quando publicada):** baixe o instalador Windows x64 ou o ZIP portátil em [GitHub Releases](https://github.com/gabriell6225/YT-Media-Downloader/releases). Compare o resultado de `Get-FileHash -Algorithm SHA256 -LiteralPath '<arquivo baixado>'` com a linha do arquivo em `SHA256SUMS.txt` da mesma release. Se o hash divergir, não execute nem extraia o pacote.
+
+**Primeiro uso:** abra o aplicativo pelo menu Iniciar ou extraia o ZIP portátil inteiro e abra `yt-media-downloader.exe`. Cole um link, selecione formato e qualidade e inicie o download. Use apenas conteúdo que você tem autorização para baixar.
 
 - A pasta padrão começa em Downloads. Altere em Configurações ou escolha outro destino só para a próxima tarefa.
 - Após inserir o link em Novo download, confira a miniatura, a duração e as resoluções disponíveis para MP4, WebM e MKV. Em playlists ou se a prévia falhar, a resolução selecionada é o máximo desejado. A análise mais recente de um vídeo pode ser reutilizada por até 120 segundos na memória do processo. A velocidade da consulta depende do YouTube, da rede e das ferramentas locais.
@@ -100,6 +104,12 @@ Baixe o artefato de uma execução bem-sucedida do [GitHub Actions](https://gith
 - A fila executa até quatro tarefas por vez. Pausar interrompe a árvore de processos. Retomar usa o suporte do yt-dlp a arquivos parciais, que depende do servidor e da fase da transferência. A conversão pode reiniciar.
 - Ao fechar normalmente, o aplicativo interrompe as transferências e guarda fila, histórico e preferências localmente. Os downloads interrompidos voltam pausados. Não exclua as pastas .yt-media-* de trabalhos pendentes. A versão 0.2.0 não registrava o histórico em disco. Arquivos concluídos nela continuam na pasta original, fora da nova lista.
 - A aba Falhas permite repetir uma tentativa. Abra Detalhes para consultar a mensagem ou o último arquivo. Não há importação de cookies, autenticação ou suporte a DRM.
+
+### Solução de problemas
+
+- Se a janela não abrir, confira se o Windows é x64 e se o Microsoft Edge WebView2 Runtime está instalado. Na edição portátil, extraia o ZIP inteiro antes de abrir.
+- Se um download falhar, confira **Detalhes** antes de repetir. Para recortes, reserve espaço para a mídia original e o trecho.
+- Enquanto o repositório estiver privado, a atualização pública do aplicativo não está disponível. A atualização do yt-dlp é independente.
 
 ## Desenvolvimento no Windows x64
 
