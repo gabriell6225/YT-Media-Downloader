@@ -237,7 +237,12 @@ function Read-AboutVersion([string]$Expected) {
             if ($null -eq $heading) { return }
             $observation.Heading = $true
             $observation.Readings = @(Get-AboutVersionReadings $heading | Select-Object -Unique -First 3)
-            if ($observation.Readings -ccontains $Expected) { $Expected }
+            # The About heading is styled with uppercase typography in dialogs.css.
+            foreach ($reading in $observation.Readings) {
+                if ([string]::Equals($reading, (Normalize-UiText $Expected), [StringComparison]::OrdinalIgnoreCase)) {
+                    return $reading
+                }
+            }
         } "exact displayed About version '$Expected'"
         $value
     } catch {
