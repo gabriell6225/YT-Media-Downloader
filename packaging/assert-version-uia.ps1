@@ -96,9 +96,9 @@ public static class YtmPackageUiFocus {
     }
 }
 
-function Click-Button([string]$Name, [string]$Identifier = '', $Scope = $null) {
+function Find-Button([string]$Name, [string]$Identifier = '', $Scope = $null) {
     if ($null -eq $Scope) { $Scope = $window }
-    $button = Wait-Ui {
+    Wait-Ui {
         if ($Identifier) {
             $matchesById = @(Find-Visible $Scope ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $Identifier -Button)
             if ($matchesById.Count -eq 1) { return $matchesById[0] }
@@ -106,6 +106,9 @@ function Click-Button([string]$Name, [string]$Identifier = '', $Scope = $null) {
         $matchesByName = @(Find-Visible $Scope ([System.Windows.Automation.AutomationElement]::NameProperty) $Name -Button)
         if ($matchesByName.Count -eq 1) { return $matchesByName[0] }
     } "button $Name"
+}
+function Click-Button([string]$Name, [string]$Identifier = '') {
+    $button = Find-Button $Name $Identifier
     [object]$pattern = $null
     if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
         $pattern.Invoke()
@@ -124,6 +127,123 @@ function Read-Displayed([string]$Expected, [int]$Seconds = 8) {
             Select-Object -First 1
     } "displayed text '$Expected'" $Seconds
     $element.Current.Name
+}
+
+function Get-TabToggle($Button, [string]$Name) {
+    [object]$pattern = $null
+    if (!$Button.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+        $supported = $Button.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }
+        throw "Settings tab '$Name' does not expose a native toggle state (patterns=$($supported -join ','))."
+    }
+    $pattern
+}
+function Select-SettingsTab([string]$Name, [string]$Identifier, [string]$PreviousName = '', [string]$PreviousIdentifier = '') {
+    $target = Get-TabToggle (Find-Button $Name $Identifier) $Name
+    $previous = if ($PreviousName) { Get-TabToggle (Find-Button $PreviousName $PreviousIdentifier) $PreviousName }
+    $before = $target.Current.ToggleState
+    $beforeText = "$Name=$before"
+    if ($previous) { $beforeText += "; $PreviousName=$($previous.Current.ToggleState)" }
+    "Tabs before action: $beforeText."
+    if ($before -ne [System.Windows.Automation.ToggleState]::Off -or
+        ($previous -and $previous.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On)) {
+        throw 'The settings tabs were not in the expected pre-navigation state.'
+    }
+    $target.Toggle()
+    try {
+        $null = Wait-Ui {
+            $target.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On -and
+                (!$previous -or $previous.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off)
+        } "tab selection for '$Name'"
+    } catch {
+        $observed = "$Name=$($target.Current.ToggleState)"
+        if ($previous) { $observed += "; $PreviousName=$($previous.Current.ToggleState)" }
+        throw "Tab action did not verify selection: $observed."
+    }
+    $afterText = "$Name=On"
+    if ($previous) { $afterText += "; $PreviousName=Off" }
+    "Tabs after native Toggle: $afterText."
+}
+
+function Normalize-UiText([string]$Text) { ($Text -replace '\s+', ' ').Trim() }
+
+function Get-VisibleTextLeaves($Node, [int]$Depth = 0) {
+    if ($Depth -gt 5 -or $Node.Current.IsOffscreen) { return }
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $child = $walker.GetFirstChild($Node)
+    if ($null -eq $child) {
+        if ($Node.Current.Name) { $Node.Current.Name }
+        return
+    }
+    for ($i = 0; $null -ne $child -and $i -lt 16; $i++) {
+        Get-VisibleTextLeaves $child ($Depth + 1)
+        $child = $walker.GetNextSibling($child)
+    }
+}
+
+function Find-LegacyVersionHeading($Landmark) {
+    # Old markup: About heading, Windows x64 paragraph, then a card whose
+    # first child is the version heading. Only follow this local sibling pair.
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $branch = $Landmark
+    for ($i = 0; $null -ne $branch -and $i -lt 4; $i++) {
+        $prior = $walker.GetPreviousSibling($branch)
+        if ($null -ne $prior -and !$prior.Current.IsOffscreen -and
+            $prior.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) {
+            $title = Normalize-UiText (@(Get-VisibleTextLeaves $prior) -join ' ')
+            if ($prior.Current.Name -ceq 'Sobre' -or $title -ceq 'Sobre') {
+                $card = $walker.GetNextSibling($branch)
+                if ($null -eq $card -or $card.Current.IsOffscreen) { return }
+                if ($card.Current.Name -cmatch '^Versão(?:\s|$)' -or
+                    $card.Current.LocalizedControlType -match '^(heading|cabeçalho|título)$' -or
+                    $card.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text) {
+                    return $card  # a provider may flatten the card and expose the heading directly
+                }
+                $heading = $walker.GetFirstChild($card)
+                if ($null -ne $heading -and !$heading.Current.IsOffscreen) { return $heading }
+                return
+            }
+        }
+        $branch = $walker.GetParent($branch)
+    }
+}
+
+function Get-AboutVersionReadings($Heading) {
+    # Each reading is from this heading, never from the whole dialog.
+    if ($Heading.Current.Name) { Normalize-UiText $Heading.Current.Name }
+    [object]$textPattern = $null
+    if ($Heading.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$textPattern)) {
+        $visible = @($textPattern.GetVisibleRanges() | ForEach-Object { $_.GetText(120) })
+        if ($visible.Count) { Normalize-UiText ($visible -join ' ') }
+    }
+    $leaves = @(Get-VisibleTextLeaves $Heading)
+    if ($leaves.Count) { Normalize-UiText ($leaves -join ' ') }
+}
+
+function Read-AboutVersion([string]$Expected) {
+    $landmarks = @(Wait-Ui {
+        Find-Visible $window ([System.Windows.Automation.AutomationElement]::NameProperty) 'YT-Media-Downloader para Windows x64' |
+            Select-Object -First 3
+    } 'About-only content landmark')
+    'About pane: unique Windows x64 description is visible.'
+    $observation = [pscustomobject]@{ Heading = $false; Readings = @() }
+    try {
+        $value = Wait-Ui {
+            if ($LegacyProbe) {
+                $heading = $landmarks | ForEach-Object { Find-LegacyVersionHeading $_ } | Select-Object -First 1
+            } else {
+                $matches = @(Find-Visible $window ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'aboutVersion')
+                $heading = if ($matches.Count -eq 1) { $matches[0] }
+            }
+            if ($null -eq $heading) { return }
+            $observation.Heading = $true
+            $observation.Readings = @(Get-AboutVersionReadings $heading | Select-Object -Unique -First 3)
+            if ($observation.Readings -ccontains $Expected) { $Expected }
+        } "exact displayed About version '$Expected'"
+        $value
+    } catch {
+        $readings = @($observation.Readings | ForEach-Object { $_.Substring(0, [Math]::Min(100, $_.Length)) })
+        throw "About version was not verified: scoped heading=$($observation.Heading); visible readings=[$($readings -join ' | ')]. Expected '$Expected'."
+    }
 }
 
 $app = Get-Process -Id $AppId
@@ -149,11 +269,11 @@ if ($window.Current.ProcessId -ne $AppId) { throw 'Accessibility root belongs to
 $uiVersion = if ($LegacyProbe) { '0.9.10' } else { $Version }
 $suffix = if ($Edition -eq 'portable') { 'Portátil' } else { 'Windows x64' }
 Click-Button 'Configurações' 'settings'
-Click-Button 'Atualizações' 'updatesTab'
+Select-SettingsTab 'Atualizações' 'updatesTab'
 "Updates: $(Read-Displayed "Versão $Version · $suffix" 12)"
-Click-Button 'Sobre'
+Select-SettingsTab 'Sobre' '' 'Atualizações' 'updatesTab'
 $about = if ($LegacyProbe) { 'Versão 0.9.10 · Candidata' } else { "Versão $Version" }
-"About: $(Read-Displayed $about)"
+"About: $(Read-AboutVersion $about)"
 Click-Button 'Fechar' 'dismiss'
 $null = Read-Displayed 'QA version fixture'
 Click-Button 'Mais opções'
