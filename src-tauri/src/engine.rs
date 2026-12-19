@@ -531,7 +531,7 @@ impl Queue {
                 if let Some(w) = &task.worker {
                     w.unpark()
                 }
-            } else if task.removed && task.media.state != Status::Done {
+            } else if task.removed && m.state != Status::Done {
                 cleanup.push((task.work.clone(), m.request.private));
             }
         }
