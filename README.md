@@ -197,6 +197,18 @@ Valores em segundos, **mediana [mínimo–máximo]**, três tentativas por célu
 
 Os arquivos não são equivalentes: YT Media Downloader gerou **MP4 AV1/AAC**, Open Video gerou **MP4 H.264/AAC com capa**, e Stacher gerou **WebM AV1/Opus**. O yt-dlp também variou: **2026.12.06**, **2026.12.12** e **nightly 2026.12.18.232715**, respectivamente. Os tempos descrevem o fluxo de cada configuração, não uma comparação pura do motor ou um ranking de velocidade na mesma saída. A tentativa mais lenta do Stacher em Caminandes 3 foi mantida na faixa; uma repetição de diagnóstico à parte não alterou as três amostras do benchmark.
 
+### Verificação adicional com faixas idênticas
+
+Em uma rodada controlada separada das 27 amostras acima, os três aplicativos baixaram *Caminandes 3* com as mesmas faixas: vídeo **H.264 256 × 144 a 24 fps** (formato 160) e áudio **AAC-LC estéreo a 44,1 kHz** (formato 140), em MP4 sem capa. Os hashes na ordem dos 3.601 pacotes de vídeo e 6.466 pacotes de áudio coincidiram nos três arquivos. Isso confirma mídia equivalente, não necessariamente contêineres idênticos byte a byte.
+
+| Aplicativo | Do clique com análise pronta ao arquivo estável |
+| --- | ---: |
+| YT Media Downloader 0.9.10 | 4,238 s |
+| Open Video Downloader 3.2.1 | 7,969 s |
+| Stacher 7.1.14 | Não comparável: a análise começa no mesmo clique do download. |
+
+Uma amostra cronometrada por aplicativo na comparação YT Media Downloader × Open Video, com cache não zerado e verificação de estabilidade do arquivo a cada 400 ms. A 0.9.10 levou cerca de 47% menos tempo **nessa execução**. Isso não é uma mediana nem uma estimativa geral de velocidade. Os motores de cada aplicativo continuaram nas versões indicadas acima.
+
 ### Memória durante as transferências
 
 Mediana dos três picos amostrados por vídeo, em MiB. A métrica soma o working set dos processos atribuídos à execução; páginas compartilhadas podem aparecer mais de uma vez. Não é memória privada nem uso em repouso.
