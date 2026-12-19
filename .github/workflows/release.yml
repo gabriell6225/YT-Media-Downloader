@@ -36,6 +36,9 @@ jobs:
 
   build:
     needs: guard
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/windows.yml
 
   publish:
