@@ -2,9 +2,9 @@
 
 Baixe vídeos e áudios do **YouTube e YouTube Music** no Windows. Veja a prévia, organize a fila, recorte trechos e leve as legendas junto, sem sair da interface.
 
-**Candidata 0.9.10 · Windows 10/11 x64 · Rust + Tauri 2 · [GPL-3.0-only](LICENSE)**
+**Versão 1.0.0 no código · Windows 10/11 x64 · Rust + Tauri 2 · [GPL-3.0-only](LICENSE)**
 
-[Como testar](#uso) · [Benchmark no Windows](#benchmark-no-windows-candidata-0910) · [Comparação de recursos](#recursos-documentados-nas-versões-comparadas) · [O que falta para a 1.0](#o-que-falta-para-a-10) · [Desenvolvimento](#desenvolvimento-no-windows-x64)
+[Como testar](#uso) · [Benchmark no Windows](#benchmark-no-windows-candidata-0910) · [Comparação de recursos](#recursos-documentados-nas-versões-comparadas) · [O que falta para a 1.0](#antes-de-publicar-a-10) · [Desenvolvimento](#desenvolvimento-no-windows-x64)
 
 ## O que dá pra fazer
 
@@ -14,11 +14,11 @@ Baixe vídeos e áudios do **YouTube e YouTube Music** no Windows. Veja a prévi
 - **Usar modo incógnito:** tarefas privadas não entram no histórico persistente nem nas estatísticas. Arquivos concluídos continuam no disco.
 - **Testar sem instalar:** a edição portátil traz yt-dlp, Deno, FFmpeg e FFprobe. O app precisa do [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-Use o app apenas para conteúdo que você tem autorização para baixar. A 0.9.10 é uma candidata, não uma release estável.
+Use o app apenas para conteúdo que você tem autorização para baixar. A versão 1.0.0 está identificada no código. Isso não significa que a release foi publicada. Os números do benchmark abaixo vêm da 0.9.10.
 
 ## Uso
 
-**Candidata 0.9.10 (homologação):** baixe o artefato da execução bem-sucedida de [Windows x64 candidate](https://github.com/gabriell6225/YT-Media-Downloader/actions/workflows/windows.yml) para o commit testado. Extraia o pacote de QA e use apenas o instalador candidato ou o ZIP portátil indicado no relatório. Confira o SHA-256 do arquivo escolhido no `SHA256SUMS.txt`. Não redistribua o pacote de QA.
+**Build 1.0.0 (homologação):** baixe o artefato da execução bem-sucedida de [Windows x64 candidate](https://github.com/gabriell6225/YT-Media-Downloader/actions/workflows/windows.yml) para o commit testado. Extraia o pacote de QA e use apenas o instalador candidato ou o ZIP portátil indicado no relatório. Confira o SHA-256 do arquivo escolhido no `SHA256SUMS.txt`. Não redistribua o pacote de QA.
 
 **Versão estável (quando publicada):** baixe o instalador Windows x64 ou o ZIP portátil em [GitHub Releases](https://github.com/gabriell6225/YT-Media-Downloader/releases). Compare o resultado de `Get-FileHash -Algorithm SHA256 -LiteralPath '<arquivo baixado>'` com a linha do arquivo em `SHA256SUMS.txt` da mesma release. Se o hash divergir, não execute nem extraia o pacote.
 
@@ -110,7 +110,7 @@ Os recursos abaixo vêm da documentação oficial. Não são resultados de desem
 
 Fontes: [Open Video Downloader 3.2.1](https://github.com/jely2002/youtube-dl-gui/releases/tag/app-v3.2.1), [capítulos na 3.2.0](https://github.com/jely2002/youtube-dl-gui/releases/tag/app-v3.2.0), [Stacher](https://www.stacher.io/) e [notas de versão do Stacher](https://changelog.stacher.io/).
 
-## O que falta para a 1.0
+## Antes de publicar a 1.0
 
 - Validar a atualização da 0.9.10 para a candidata 1.0 com um download pausado e outro concluído, verificando fila, preferências, arquivos e retomada.
 - Revalidar no pacote final a instalação, as verificações de segurança e privacidade e a distribuição de licenças e fontes correspondentes. Acompanhe a [issue #16](https://github.com/gabriell6225/YT-Media-Downloader/issues/16) e o [PR #22](https://github.com/gabriell6225/YT-Media-Downloader/pull/22).

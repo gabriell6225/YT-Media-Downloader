@@ -23,6 +23,13 @@ jobs:
         with:
           node-version: '24.22.3'
           package-manager-cache: false
+      - name: Read package version
+        id: app_version
+        run: |
+          $appVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($appVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Invalid package version' }
+          "version=$appVersion" | Add-Content $env:GITHUB_OUTPUT
+          "YTM_PACKAGE_VERSION=$appVersion" | Add-Content $env:GITHUB_ENV
       - name: Windows x64 and MSVC
         id: host
         run: |
@@ -97,7 +104,7 @@ jobs:
           New-Item -ItemType Directory -Force artifacts | Out-Null
           $report = "artifacts/report.md"
           Copy-Item PORTATIL.md,HOMOLOGACAO.md,PROMPT-DESEMPENHO.md artifacts/
-          "# v0.9.10 - Windows x64 - candidata a homologação manual" | Set-Content $report
+          "# v$env:YTM_PACKAGE_VERSION - Windows x64 - candidata a homologação manual" | Set-Content $report
           "Commit $env:GITHUB_SHA - $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" | Add-Content $report
           $results = $env:OUTCOMES | ConvertFrom-Json -AsHashtable
           foreach ($id in 'host','frontend','tools','startup','fmt','check','lint','tests','build','install','portable','upgrade','external') {
@@ -120,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: YT-Media-Downloader-0.9.10-candidate-windows-x64
+          name: YT-Media-Downloader-${{ steps.app_version.outputs.version || 'unknown' }}-candidate-windows-x64
           path: artifacts/
           if-no-files-found: error
           retention-days: 14
