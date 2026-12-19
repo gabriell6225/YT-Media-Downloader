@@ -4,9 +4,11 @@
 
 <h1 align="center">YT Media Downloader</h1>
 
+<p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+
 <p align="center">
-  Baixe vídeos, músicas e playlists do YouTube no Windows.<br>
-  Escolha as faixas, organize a fila e salve trechos com legendas sincronizadas.
+  Download videos, music, and playlists from YouTube on Windows.<br>
+  Pick your tracks, manage your queue, and save clips with synchronized subtitles.
 </p>
 
 <p align="center">
@@ -21,152 +23,152 @@
 </p>
 
 <p align="center">
-  <strong>Windows 10 e 11 x64 · v1.0.0 em homologação</strong><br>
-  <a href="#como-instalar">Instalação</a> · <a href="#em-uso">Demonstrações</a> · <a href="#benchmarks">Benchmarks</a> · <a href="GUIA.md">Guia completo</a> · <a href="#desenvolvimento">Desenvolvimento</a>
+  <strong>Windows 10 and 11 x64 · v1.0.0 under validation</strong><br>
+  <a href="#installation">Installation</a> · <a href="#in-use">Demos</a> · <a href="#benchmarks">Benchmarks</a> · <a href="GUIA.md">Full guide (PT-BR)</a> · <a href="#development">Development</a>
 </p>
 
-![Fila com dois downloads ativos, uma faixa de áudio aguardando e um vídeo pausado](docs/media/fila.png)
+![Queue with two active downloads, one audio track waiting, and one paused video](docs/media/fila.png)
 
-**Nos testes da v0.9.10 no Windows**, a interface ficou pronta em **0,76 s** na mediana com cache. Durante os downloads, as medianas dos picos de memória ficaram entre **526 e 535 MiB**. [Veja a comparação com Open Video Downloader e Stacher](#benchmarks).
+**In Windows tests of v0.9.10**, the interface was ready in a median of **0.76 s** with a warm cache. During downloads, median peak memory use ranged from **526 to 535 MiB**. [See the comparison with Open Video Downloader and Stacher](#benchmarks).
 
-## Em uso
+## In use
 
-Cole um link e abra **Novo download**. A prévia mostra a miniatura, a duração e as opções disponíveis. Para uma playlist, marque os itens que quer salvar e aplique a mesma qualidade a todos ou ajuste cada linha. Use **Em lote** para colar vários links ou importar um arquivo `.txt`.
+Paste a link and open **Novo download** (New download). The preview shows a thumbnail, the duration, and the available options. For a playlist, select the items you want and apply one quality setting to all of them or adjust each row individually. Use **Em lote** (Batch) to paste multiple links or import a `.txt` file.
 
-### Escolha o que baixa primeiro
+### Choose what downloads first
 
-Abra o menu **⋮** de uma faixa e clique em **Priorizar**. Na demonstração, a música *Luzes da cidade* sai da terceira posição e começa a baixar. O vídeo que cedeu a vaga continua na fila com o progresso preservado.
+Open the **⋮** menu for a track and choose **Priorizar** (Prioritize). In the demo, the song *Luzes da cidade* moves up from third in the queue and starts downloading. The video it replaces stays in the queue with its progress intact.
 
-[![Demonstração de como priorizar a música e filtrar a fila em andamento](docs/media/prioridade.gif)](docs/media/prioridade.mp4?raw=true)
+[![Demo of prioritizing a song and filtering the active queue](docs/media/prioridade.gif)](docs/media/prioridade.mp4?raw=true)
 
-[Ver o vídeo da fila em MP4 · 10 s](docs/media/prioridade.mp4?raw=true)
+[Watch the queue demo in MP4 · 10 s](docs/media/prioridade.mp4?raw=true)
 
-### Do vídeo completo ao trecho legendado
+### From a full video to a subtitled clip
 
 <table>
   <tr>
     <td width="43%" valign="top">
-      <a href="docs/media/recorte.mp4?raw=true"><img src="docs/media/recorte.gif" width="100%" alt="Seleção de legenda em português e recorte preciso entre 02:15 e 03:45"></a>
-      <p align="center"><a href="docs/media/recorte.mp4?raw=true">Ver recorte em MP4 · 14 s</a></p>
+      <a href="docs/media/recorte.mp4?raw=true"><img src="docs/media/recorte.gif" width="100%" alt="Selecting Portuguese subtitles and precisely trimming from 02:15 to 03:45"></a>
+      <p align="center"><a href="docs/media/recorte.mp4?raw=true">Watch the trimming demo in MP4 · 14 s</a></p>
     </td>
     <td width="57%" valign="top">
-      <h4>1. Escolha as legendas</h4>
-      <p>Abra <strong>Legendas</strong>, selecione um idioma disponível e escolha SRT ou VTT. O exemplo usa português e SRT.</p>
-      <h4>2. Marque o intervalo</h4>
-      <p>Ative <strong>Recortar mídia</strong>. Arraste as alças ou digite os tempos. De <code>02:15</code> a <code>03:45</code>, o trecho tem 1 minuto e 30 segundos.</p>
-      <h4>3. Escolha o método</h4>
-      <p><strong>Preciso</strong> recodifica o trecho para aproximar o corte dos tempos escolhidos. <strong>Rápido</strong> copia as faixas e pode incluir imagens do quadro-chave anterior.</p>
-      <p>O app ajusta os horários das legendas ao início efetivo do vídeo e salva os arquivos lado a lado. Reserve espaço para a mídia completa durante o recorte.</p>
+      <h4>1. Choose subtitles</h4>
+      <p>Open <strong>Legendas</strong> (Subtitles), pick an available language, and choose SRT or VTT. The example uses Portuguese and SRT.</p>
+      <h4>2. Set the range</h4>
+      <p>Enable <strong>Recortar mídia</strong> (Trim media). Drag the handles or enter the times. From <code>02:15</code> to <code>03:45</code>, the clip is 1 minute and 30 seconds long.</p>
+      <h4>3. Choose a method</h4>
+      <p><strong>Preciso</strong> (Precise) re-encodes the clip to cut closer to the selected times. <strong>Rápido</strong> (Fast) copies the tracks and may include footage from the preceding keyframe.</p>
+      <p>The app offsets subtitle timings to match the actual start of the clip and saves the files side by side. Allow enough disk space for the full media file while trimming.</p>
     </td>
   </tr>
 </table>
 
-### Formatos e controle de banda
+### Formats and bandwidth control
 
-| Modo avançado | Rede |
+| Advanced mode | Network |
 | --- | --- |
-| [![Faixas de vídeo com resolução, FPS, codec, faixa dinâmica e tamanho](docs/media/formatos.png)](docs/media/formatos.png) | [![Limite global de 10 Mbps dividido entre quatro transferências](docs/media/rede.png)](docs/media/rede.png) |
-| Compare resolução, FPS, codec e tamanho. Selecione a faixa de áudio e um contêiner compatível, como MP4, WebM ou MKV. | Com um teto de **10 Mbps** e quatro transferências, cada uma recebe uma cota de **2,5 Mbps**. Ao priorizar uma, as cotas passam a **4 + 2 + 2 + 2 Mbps**. |
+| [![Video tracks with resolution, FPS, codec, dynamic range, and size](docs/media/formatos.png)](docs/media/formatos.png) | [![A global limit of 10 Mbps split across four transfers](docs/media/rede.png)](docs/media/rede.png) |
+| Compare resolution, FPS, codec, and size. Choose the audio track and a compatible container, such as MP4, WebM, or MKV. | With a **10 Mbps** limit and four transfers, each gets **2.5 Mbps**. Prioritizing one changes the allocations to **4 + 2 + 2 + 2 Mbps**. |
 
-_As imagens e os vídeos mostram a interface da v0.9.10 com dados de exemplo. Os tempos de animação e as velocidades exibidas são ilustrativos._
+_Images and videos show the v0.9.10 interface with sample data. Animation timings and the speeds shown are illustrative._
 
-### Mais recursos
+### More features
 
-- **YouTube Music** · Salve em MP3, AAC, Opus ou OGG Vorbis, ou mantenha o áudio original. Organize álbuns por artista, capa e número de faixa quando a fonte fornecer esses dados.
-- **Fila persistente** · Pause, retome e agende downloads. Ao reabrir o app, as tarefas comuns interrompidas voltam pausadas. A retomada parcial depende da fonte e da etapa do download.
-- **Modo incógnito** · As novas tarefas ficam fora do histórico persistente e das estatísticas. Os arquivos concluídos ficam no disco. A conexão continua visível ao serviço e ao provedor.
-- **Integração com o Windows** · Ative notificações de conclusão, sugestões de links copiados ou o desligamento após o fim da fila.
+- **YouTube Music** · Save as MP3, AAC, Opus, or OGG Vorbis, or keep the original audio. Organize albums using artist, cover art, and track number when those are available from the source.
+- **Persistent queue** · Pause, resume, and schedule downloads. When the app reopens, interrupted non-incognito tasks come back paused. Resuming a partial download depends on the source and download stage.
+- **Incognito mode** · New tasks stay out of persistent history and statistics. Finished files remain on disk. The connection is still visible to the service and your internet provider.
+- **Windows integration** · Enable completion notifications, suggestions from copied links, or automatic shutdown when the queue finishes.
 
-## Como instalar
+## Installation
 
-Use **Windows 10 ou 11 x64** com o [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). O pacote já inclui yt-dlp, Deno, FFmpeg e FFprobe.
+Use **Windows 10 or 11 x64** with the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The package includes yt-dlp, Deno, FFmpeg, and FFprobe.
 
-**Para homologar a v1.0.0**, abra o [workflow Windows x64 candidate](https://github.com/gabriell6225/YT-Media-Downloader/actions/workflows/windows.yml) e selecione a execução aprovada para o commit de teste. Em **Artifacts**, baixe o pacote de QA. Extraia o pacote e use apenas o instalador candidato ou o ZIP portátil informado no relatório. O cliente `qa-client.exe` é exclusivo dos testes de atualização. Mantenha o pacote de QA restrito à homologação.
+**To validate v1.0.0**, open the [Windows x64 candidate workflow](https://github.com/gabriell6225/YT-Media-Downloader/actions/workflows/windows.yml) and choose the successful run for the commit being tested. Download the QA package under **Artifacts**. Extract it and use only the candidate installer or the portable ZIP identified in the report. The `qa-client.exe` client is only for update testing. Keep the QA package for validation only.
 
-**Para instalar a versão estável**, aguarde a publicação em [GitHub Releases](https://github.com/gabriell6225/YT-Media-Downloader/releases). A versão identificada no código é a 1.0.0. Consulte a [lista de verificações antes da publicação](GUIA.md#antes-de-publicar-a-10).
+**To install the stable version**, wait for it to appear under [GitHub Releases](https://github.com/gabriell6225/YT-Media-Downloader/releases). The version set in the source code is 1.0.0. See the [pre-release checklist (PT-BR)](GUIA.md#antes-de-publicar-a-10).
 
-1. Confira o arquivo escolhido com `Get-FileHash -Algorithm SHA256 -LiteralPath '<arquivo baixado>'` e compare com a linha correspondente no `SHA256SUMS.txt` da mesma distribuição. Se os valores divergirem, descarte o arquivo.
-2. Execute o instalador terminado em `-setup.exe` ou extraia todo o ZIP da [edição portátil](PORTATIL.md) e abra `yt-media-downloader.exe`. Mantenha as proteções do Windows ativas.
-3. Cole um link, escolha o formato e a qualidade e confirme o download. Use apenas conteúdo que você tem autorização para baixar.
+1. Check the selected file with `Get-FileHash -Algorithm SHA256 -LiteralPath '<downloaded file>'` and compare it with the matching line in `SHA256SUMS.txt` from the same distribution. Discard the file if the hashes do not match.
+2. Run the installer ending in `-setup.exe`, or extract the full ZIP for the [portable edition (PT-BR)](PORTATIL.md) and open `yt-media-downloader.exe`. Keep Windows protections enabled.
+3. Paste a link, choose the format and quality, and confirm the download. Only download content you are authorized to download.
 
-[Ajuda para a primeira execução](GUIA.md#solução-de-problemas) · [Compilar a partir do código](#desenvolvimento)
+[First-run help (PT-BR)](GUIA.md#solução-de-problemas) · [Build from source](#development)
 
 ## Benchmarks
 
-### 27 downloads no mesmo PC
+### 27 downloads on the same PC
 
-Em 19/12/2026, o [teste da v0.9.10 no Windows x64](https://github.com/gabriell6225/YT-Media-Downloader/issues/23) comparou três aplicativos, com três repetições por vídeo e três vídeos da Blender Foundation. O PC tinha um Ryzen 5 4600G, Radeon Vega 7 integrada e 16 GB de RAM em dois canais. O FFprobe verificou os arquivos finais.
+On December 19, 2026, the [v0.9.10 test on Windows x64](https://github.com/gabriell6225/YT-Media-Downloader/issues/23) compared three apps using three Blender Foundation videos, with three runs per video per app. The PC had a Ryzen 5 4600G, integrated Radeon Vega 7 graphics, and 16 GB of dual-channel RAM. FFprobe verified the resulting files.
 
-![Picos de memória por vídeo em MiB. YT Media Downloader ficou entre 526 e 535, Open Video entre 1.172 e 1.230 e Stacher entre 1.474 e 1.505.](docs/media/memoria.svg)
+![Peak memory by video in MiB: 526–535 for YT Media Downloader, 1,172–1,230 for Open Video, and 1,474–1,505 for Stacher.](docs/media/memoria.svg)
 
-A mediana dos picos de memória do YT Media Downloader ficou **55% a 57% abaixo do Open Video Downloader** e **64% a 65% abaixo do Stacher** nos três vídeos. A medição soma o *working set* dos processos de cada app durante a transferência. Páginas compartilhadas podem entrar mais de uma vez na soma.
+Across the three videos, YT Media Downloader's median peak memory was **55% to 57% lower than Open Video Downloader** and **64% to 65% lower than Stacher**. The measurement sums the *working sets* of each app's processes during the transfer. Shared pages can be counted more than once.
 
-| Mediana | YT Media Downloader 0.9.10 | Open Video Downloader 3.2.1 | Stacher 7.1.14 |
+| Median | YT Media Downloader 0.9.10 | Open Video Downloader 3.2.1 | Stacher 7.1.14 |
 | --- | ---: | ---: | ---: |
-| Abertura da interface com cache | **0,761 s** | 1,799 s | Sem medição equivalente |
-| *Caminandes 2* até o arquivo pronto | **4,158 s** | 8,983 s | 15,365 s |
-| *Caminandes 3* até o arquivo pronto | **4,272 s** | 8,035 s | 16,111 s |
-| *Charge* até o arquivo pronto | **5,483 s** | 9,417 s | 15,850 s |
+| Interface startup with a warm cache | **0.761 s** | 1.799 s | No equivalent measurement |
+| *Caminandes 2* until the file was ready | **4.158 s** | 8.983 s | 15.365 s |
+| *Caminandes 3* until the file was ready | **4.272 s** | 8.035 s | 16.111 s |
+| *Charge* until the file was ready | **5.483 s** | 9.417 s | 15.850 s |
 
-**Como ler a tabela.** Cada aplicativo usou suas próprias ferramentas e configurações. O YT Media Downloader salvou MP4 AV1/AAC, o Open Video salvou MP4 H.264/AAC com capa e o Stacher salvou WebM AV1/Opus. Nos dois primeiros, o cronômetro começou após a seleção do formato. O tempo do Stacher inclui a análise do link e representa o limite superior observado até o arquivo estabilizar.
+**How to read the table.** Each app used its own tools and settings. YT Media Downloader saved MP4 with AV1/AAC, Open Video saved MP4 with H.264/AAC and cover art, and Stacher saved WebM with AV1/Opus. For the first two apps, timing began after format selection. Stacher's time includes link analysis and is the observed upper bound on time until the file stabilized.
 
-### Mesmas faixas de vídeo e áudio
+### Identical video and audio tracks
 
-Em uma rodada adicional com *Caminandes 3*, os três arquivos tinham os mesmos pacotes de vídeo H.264 a 144p e áudio AAC em MP4. Com a análise pronta, o YT Media Downloader levou **4,238 s** até o arquivo ficar estável e o Open Video levou **7,969 s**. A diferença de **47%** vale para essa única tentativa por app. O Stacher começa a análise no clique de download, por isso ficou fora dessa comparação de tempo.
+In an additional run with *Caminandes 3*, all three MP4 outputs had identical 144p H.264 video and AAC audio packets. With link analysis complete, YT Media Downloader took **4.238 s** until the file stabilized, versus **7.969 s** for Open Video. The **47%** difference applies only to this single attempt per app. Stacher starts link analysis when you click Download, so its timing is not included in this comparison.
 
-[Consultar medianas, intervalos e método](BENCHMARKS.md) · [Comparar recursos das três versões](BENCHMARKS.md#recursos-documentados-nas-versões-comparadas)
+[See medians, ranges, and methodology (PT-BR)](BENCHMARKS.md) · [Compare features in the three tested versions (PT-BR)](BENCHMARKS.md#recursos-documentados-nas-versões-comparadas)
 
-### Inicialização e fila no GitHub Actions
+### Startup and queue tests in GitHub Actions
 
-Em um teste separado no GitHub Actions, a distribuição descompactada reduziu em **73,4%** o tempo mediano de execução de `yt-dlp --version`. A medição inclui abertura e encerramento do processo. Consultar o YouTube e transferir mídia são etapas separadas.
+In a separate GitHub Actions test, the unpacked distribution reduced the median runtime of `yt-dlp --version` by **73.4%**. The measurement covers process startup and exit. Contacting YouTube and transferring media are separate steps.
 
-![Mediana de abertura do yt-dlp em cinco rodadas no Windows, de 1.949 ms para 519 ms](docs/media/benchmark.svg)
+![Median yt-dlp startup across five Windows runs, from 1,949 ms to 519 ms](docs/media/benchmark.svg)
 
-| Cenário de teste na v0.9.10 | Resultado | O que foi medido |
+| v0.9.10 test scenario | Result | What was measured |
 | --- | ---: | --- |
-| Abertura pelo atalho instalado | **1,61 s** | Até o WebView2 responder, com verificações a cada segundo |
-| Fila de 50 tarefas com limite global | **54 ms** | Da prioridade de um item em espera à reserva da vaga |
-| Prioridade sem limite global | **3,15 s** | Até o primeiro progresso positivo com mídia local e espera artificial de 350 ms |
+| Launch from the installed shortcut | **1.61 s** | Until WebView2 responded, checked once per second |
+| Queue of 50 tasks with a global bandwidth limit | **54 ms** | From prioritizing a waiting item to reserving its slot |
+| Prioritization without a global bandwidth limit | **3.15 s** | Until the first positive progress reading, using local media and an artificial delay of 350 ms |
 
-Os três cenários são ensaios independentes. Os tempos variam conforme o computador, a rede e a disponibilidade da mídia.
+The three scenarios are independent tests. Timing varies with the computer, network, and availability of the media.
 
 <details>
-<summary><strong>Amostras, método e reprodução</strong></summary>
+<summary><strong>Samples, method, and reproduction</strong></summary>
 
-O [script de medição](packaging/measure-startup.ps1) alternou a ordem de execução em cinco rodadas no mesmo ambiente `windows-2025` x64. Os dois pacotes usaram o yt-dlp **2026.12.06** com `--ignore-config --no-plugin-dirs --version`. Os rótulos das versões indicam o empacotamento adotado pelo app.
+The [measurement script](packaging/measure-startup.ps1) alternated the execution order across five runs in the same `windows-2025` x64 environment. Both packages used yt-dlp **2026.12.06** with `--ignore-config --no-plugin-dirs --version`. The version labels refer to the packaging used by the app.
 
-| Empacotamento | 1 | 2 | 3 | 4 | 5 | Mediana |
+| Packaging | 1 | 2 | 3 | 4 | 5 | Median |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Executável único da v0.6.5 | 1.949 | 2.123 | 1.926 | 1.961 | 1.761 | **1.949 ms** |
-| Descompactado da v0.9.10 | 613 | 514 | 552 | 519 | 500 | **519 ms** |
+| v0.6.5 single executable | 1,949 | 2,123 | 1,926 | 1,961 | 1,761 | **1,949 ms** |
+| v0.9.10 unpacked distribution | 613 | 514 | 552 | 519 | 500 | **519 ms** |
 
-Todos os valores estão em milissegundos. A diferença entre as medianas foi de 1.430 ms. Para repetir o teste após preparar as ferramentas, execute `./packaging/measure-startup.ps1` no PowerShell 7 com a variável `RUNNER_TEMP` apontando para uma pasta temporária.
+All values are in milliseconds. The difference between the medians was 1,430 ms. To repeat the test after preparing the tools, run `./packaging/measure-startup.ps1` in PowerShell 7 with `RUNNER_TEMP` pointing to a temporary folder.
 
-[Execução 50397459816](https://github.com/gabriell6225/YT-Media-Downloader/actions/runs/50397459816) · [Código medido em 08959a8](https://github.com/gabriell6225/YT-Media-Downloader/tree/08959a8dfdd32b7d836217a475d9c44d7eeaf21f) · [Testes da fila](src-tauri/src/engine/tests.rs) · [Como interpretar um diagnóstico](PROMPT-DESEMPENHO.md)
+[Run 50397459816](https://github.com/gabriell6225/YT-Media-Downloader/actions/runs/50397459816) · [Code tested at 08959a8](https://github.com/gabriell6225/YT-Media-Downloader/tree/08959a8dfdd32b7d836217a475d9c44d7eeaf21f) · [Queue tests](src-tauri/src/engine/tests.rs) · [How to interpret a diagnostic report (PT-BR)](PROMPT-DESEMPENHO.md)
 
 </details>
 
 <details>
-<summary><strong>Validação no Windows e recortes com legendas</strong></summary>
+<summary><strong>Windows validation and subtitled clips</strong></summary>
 
-O GitHub Actions aprovou **68 testes Rust e 19 testes Node.js**, além da instalação, do atalho, da edição portátil e da atualização. O teste externo no CI ficou inconclusivo porque o YouTube pediu autenticação.
+GitHub Actions passed **68 Rust tests and 19 Node.js tests**, as well as installation, shortcut launch, the portable edition, and the update test. The external CI test was inconclusive because YouTube requested authentication.
 
-Na homologação em um PC Windows, dois recortes reais em MKV passaram pela decodificação integral com FFmpeg. O FFprobe verificou as faixas e a capa anexada. A comparação com as legendas de origem encontrou **zero diferenças** nos textos e nos tempos dos blocos ajustados.
+In validation on a Windows PC, two MKV clips decoded in full with FFmpeg. FFprobe verified the tracks and attached cover art. Comparing with the source subtitles found **zero differences** in the text and timing of the adjusted cues.
 
-| Método | Intervalo pedido | Duração obtida | Legendas verificadas |
+| Method | Requested range | Resulting duration | Subtitles checked |
 | --- | --- | ---: | ---: |
-| Preciso | 16:15 – 19:49 | 213,954 s | 181 blocos SRT |
-| Rápido | 16:15 – 16:45 | 31,473 s | 29 blocos VTT |
+| Precise | 16:15 – 19:49 | 213.954 s | 181 SRT cues |
+| Fast | 16:15 – 16:45 | 31.473 s | 29 VTT cues |
 
-O recorte rápido começou no quadro-chave anterior. A conferência usou o início real do arquivo e avaliou a sincronização com as legendas de origem. A qualidade da transcrição automática ficou fora do teste.
+The fast trim started at the preceding keyframe. Validation used the video's actual start time and checked synchronization against the source subtitles. The quality of automatic transcription was outside the scope of this test.
 
 </details>
 
-## Desenvolvimento
+## Development
 
-O **Tauri 2** conecta a interface em **TypeScript** e **Vite** ao backend em **Rust** por IPC. O Rust controla a fila, a banda e os processos. O **yt-dlp** consulta os formatos e baixa a mídia com suporte do **Deno**. O **FFmpeg** combina, converte e recorta as faixas, e o **FFprobe** verifica os arquivos gerados.
+**Tauri 2** connects the **TypeScript** and **Vite** interface to the **Rust** backend over IPC. Rust manages the queue, bandwidth, and processes. **yt-dlp** queries formats and downloads media with support from **Deno**. **FFmpeg** merges, converts, and trims tracks, and **FFprobe** checks the resulting files.
 
-No Windows x64, instale os [pré-requisitos do Tauri 2](https://v2.tauri.app/start/prerequisites/), PowerShell 7, Node.js e Rust MSVC. O [fluxo de CI](.github/workflows/windows.yml) usa Node.js 24.22.3 e Rust 1.100.1. Na raiz do projeto, execute em PowerShell 7
+On Windows x64, install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), PowerShell 7, Node.js, and Rust MSVC. The [CI workflow](.github/workflows/windows.yml) uses Node.js 24.22.3 and Rust 1.100.1. From the project root, run these commands in PowerShell 7:
 
 ```powershell
 npm ci
@@ -174,10 +176,10 @@ npm ci
 npm run tauri dev
 ```
 
-Para gerar o instalador x64, execute `npm run tauri build -- --bundles nsis`. O arquivo fica em `src-tauri/target/release/bundle/nsis`.
+To build the x64 installer, run `npm run tauri build -- --bundles nsis`. The installer is written to `src-tauri/target/release/bundle/nsis`.
 
-[Guia de uso e IPC](GUIA.md) · [Testes](GUIA.md#testes) · [Homologação](HOMOLOGACAO.md) · [Distribuição e atualizações](DISTRIBUICAO.md)
+[User guide and IPC (PT-BR)](GUIA.md) · [Tests (PT-BR)](GUIA.md#testes) · [Validation (PT-BR)](HOMOLOGACAO.md) · [Distribution and updates (PT-BR)](DISTRIBUICAO.md)
 
-## Licença
+## License
 
-O aplicativo usa a licença [GPL-3.0-only](LICENSE). As ferramentas distribuídas com o app mantêm suas [licenças de terceiros](licenses/ThirdParty.txt).
+The app is licensed under [GPL-3.0-only](LICENSE). Tools distributed with the app retain their own [third-party licenses](licenses/ThirdParty.txt).
