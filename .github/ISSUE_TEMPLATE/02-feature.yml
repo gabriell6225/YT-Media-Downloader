@@ -1,0 +1,29 @@
+name: "Feature request / Sugerir melhoria"
+description: "Suggest a feature or a better workflow / Sugira um recurso ou uma melhoria de uso."
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Brazilian Portuguese is welcome. Please search existing issues first.
+        Você pode escrever em inglês ou português. Antes, confira se já existe uma sugestão parecida.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What problem are you trying to solve? / Qual problema você quer resolver?"
+      description: "Describe what you were doing and where the current workflow gets in the way. / Conte o que você estava tentando fazer e onde o fluxo atual atrapalha."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "What would you like to see? / O que você gostaria de ver?"
+      description: "An example of the intended behavior helps. / Um exemplo do comportamento esperado ajuda."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternatives or examples / Alternativas ou exemplos"
+      description: "Optional. Do not include personal data, private links, or unredacted screenshots. / Opcional. Não inclua dados pessoais, links privados ou capturas sem revisar."

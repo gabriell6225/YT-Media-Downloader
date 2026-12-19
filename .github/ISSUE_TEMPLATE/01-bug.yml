@@ -1,0 +1,65 @@
+name: "Bug report / Relatar um bug"
+description: "Report something broken in YT Media Downloader / Informe algo que não está funcionando."
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Brazilian Portuguese is welcome. Please search existing issues first.
+        Você pode escrever em inglês ou português. Antes, confira se o problema já foi relatado.
+
+        This issue is public. Redact personal paths, private links, emails, cookies, and tokens from logs and screenshots. Do not post security vulnerabilities here.
+        Esta issue é pública. Oculte caminhos pessoais, links privados, e-mails, cookies e tokens em logs e capturas. Não publique vulnerabilidades de segurança aqui.
+  - type: input
+    id: version
+    attributes:
+      label: "App version / Versão do app"
+      description: "See Settings → About (Configurações → Sobre). For a CI build, include the commit if known."
+      placeholder: "1.0.0 or 1.0.0 + commit"
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: "Edition / Edição"
+      options:
+        - "Installer (.exe) / Instalador (.exe)"
+        - "Portable (.zip) / Portátil (.zip)"
+        - "Built from source / Compilado do código"
+        - "Not sure / Não sei"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: "Windows version / Versão do Windows"
+      placeholder: "Windows 11 24H2 x64"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce / Como reproduzir"
+      description: "Which option, format, or workflow triggers it? Use only public sample links you can safely share. / Qual opção, formato ou fluxo causa o problema? Só compartilhe links públicos de exemplo."
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: "Expected and actual behavior / O que esperava e o que aconteceu"
+      description: "Include the exact error message if there is one. / Inclua a mensagem de erro exata, se houver."
+      placeholder: |
+        Expected / Esperado:
+        Actual / Aconteceu:
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Optional evidence / Evidência opcional"
+      description: "Paste a redacted diagnostic or attach a sanitized screenshot if useful. / Cole um diagnóstico sem dados pessoais ou anexe uma captura revisada, se ajudar."
