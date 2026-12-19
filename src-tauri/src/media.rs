@@ -6,12 +6,22 @@ use url::Url;
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<crate::engine::Clip>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<crate::captions::Choice>,
     pub url: String,
     pub format: String,
     pub quality: String,
+    #[serde(default)]
+    pub limit: u32,
+    #[serde(default)]
+    pub private: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<crate::tracks::Selection>,
 }
 
-fn valid_id(s: &str) -> bool {
+pub(crate) fn valid_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 128
         && s.bytes()
@@ -19,7 +29,7 @@ fn valid_id(s: &str) -> bool {
 }
 
 // Only pass canonical, public YouTube URLs to the extractor. Never accept CLI options over IPC.
-fn youtube(raw: &str) -> Option<String> {
+pub fn youtube(raw: &str) -> Option<String> {
     if raw.len() > 4096 {
         return None;
     }
@@ -31,6 +41,11 @@ fn youtube(raw: &str) -> Option<String> {
     {
         return None;
     }
+    let host = if url.host_str()? == "music.youtube.com" {
+        "music.youtube.com"
+    } else {
+        "www.youtube.com"
+    };
     let path = url.path().trim_end_matches('/');
     let query = |key: &str| {
         url.query_pairs()
@@ -43,8 +58,7 @@ fn youtube(raw: &str) -> Option<String> {
             "/watch" => query("v")?,
             "/playlist" => {
                 let list = query("list")?;
-                return valid_id(&list)
-                    .then(|| format!("https://www.youtube.com/playlist?list={list}"));
+                return valid_id(&list).then(|| format!("https://{host}/playlist?list={list}"));
             }
             _ => path
                 .strip_prefix("/shorts/")
@@ -54,61 +68,181 @@ fn youtube(raw: &str) -> Option<String> {
         },
         _ => return None,
     };
-    (valid_id(&id) && id.len() == 11).then(|| format!("https://www.youtube.com/watch?v={id}"))
+    (valid_id(&id) && id.len() == 11).then(|| format!("https://{host}/watch?v={id}"))
 }
 
 impl Request {
     pub fn validate(mut self) -> Result<Self, String> {
         self.url =
             youtube(&self.url).ok_or("Informe o link de um vídeo ou playlist do YouTube.")?;
-        match (self.format.as_str(), self.quality.as_str()) {
-            ("MP3", "128 kbps" | "192 kbps" | "320 kbps")
-            | ("MP4" | "WEBM", "4K" | "1440p" | "1080p" | "720p" | "480p") => Ok(self),
-            _ => Err("Formato ou qualidade inválidos.".into()),
+        if self
+            .captions
+            .as_ref()
+            .is_some_and(|c| self.audio() || !c.valid())
+        {
+            return Err("Confira o formato e os idiomas das legendas.".into());
         }
+        if let Some(clip) = self.clip {
+            clip.validate(&self)?;
+        }
+        if self.limit > 1_048_576 {
+            return Err("Limite de banda inválido.".into());
+        }
+        if self.url.starts_with("https://music.youtube.com/") && !self.audio() {
+            return Err("O YouTube Music permite apenas áudio.".into());
+        }
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|s| self.url.contains("/playlist?") || !s.valid(self.audio()))
+        {
+            return Err("Seleção de faixas inválida.".into());
+        }
+        if matches!(self.format.as_str(), "Original" | "Original otimizado") {
+            return if self.quality == "Original" {
+                Ok(self)
+            } else {
+                Err("Use a qualidade original.".into())
+            };
+        }
+        if self.audio()
+            && matches!(
+                self.quality.as_str(),
+                "128 kbps" | "192 kbps" | "256 kbps" | "320 kbps"
+            )
+        {
+            return Ok(self);
+        }
+        if matches!(self.format.as_str(), "MP4" | "WEBM" | "MKV") && self.height().is_some() {
+            return Ok(self);
+        }
+        Err("Formato ou qualidade inválidos.".into())
     }
-
-    pub fn command(&self, tools: &Path, folder: &Path, work: &Path) -> Command {
-        let mut cmd = Command::new(tools.join("yt-dlp.exe"));
+    pub fn audio(&self) -> bool {
+        matches!(
+            self.format.as_str(),
+            "Original otimizado" | "Original" | "MP3" | "AAC" | "Opus" | "OGG Vorbis"
+        )
+    }
+    pub fn height(&self) -> Option<u32> {
+        if self.quality == "4K" {
+            return Some(2160);
+        }
+        self.quality
+            .strip_suffix('p')?
+            .parse::<u32>()
+            .ok()
+            .filter(|h| (1..=16384).contains(h) && self.quality == format!("{h}p"))
+    }
+    pub fn label(&self) -> String {
+        let mut label = match &self.selection {
+            Some(s) => format!("{} {} {}", self.quality, self.format, s.selector()),
+            None => self.quality.clone(),
+        };
+        if let Some(clip) = self.clip {
+            label.push_str(&clip.suffix());
+        }
+        label
+    }
+    pub fn command(
+        &self,
+        tools: &Path,
+        folder: &Path,
+        work: &Path,
+        cached: bool,
+        metadata: bool,
+        proxy: &str,
+    ) -> Command {
+        let mut cmd = Command::new(crate::extractor_path(tools));
+        let exact = self.selection.as_ref().map(|s| s.selector());
+        let label = self.label();
+        #[cfg(not(test))]
+        let _ = folder;
         cmd.current_dir(tools)
             .env("DENO_NO_UPDATE_CHECK","1")
             .args(["--ignore-config","--no-plugin-dirs","--no-simulate","--newline","--no-color","--encoding","utf-8",
                 "--continue","--no-overwrites","--windows-filenames","--no-js-runtimes","--js-runtimes"])
             .arg(format!("deno:{}",tools.join("deno.exe").display()))
             .arg("--ffmpeg-location").arg(tools)
-            .arg("-P").arg(folder).arg("-P").arg(format!("temp:{}",work.display()))
-            .arg("-o").arg(format!("%(title).100s [%(id)s] [{}].%(ext)s",self.quality))
-            .args(["--print","before_dl:M%(.{title,channel,uploader,id,duration_string,playlist_index,playlist_count})j",
-                   "--print","post_process:P%(id)j","--print","after_move:F%(filepath)j",
+            .arg("-P").arg(work).arg("-P").arg(format!("temp:{}",work.display()))
+            .arg("-o").arg(format!("%(title).100s [%(id)s] [{label}].%(ext)s"))
+            .args(["--print","before_dl:YTM|M%(.{title,track,artists,channel,uploader,artist,album,album_artist,album_artists,track_number,track_count,disc_number,disc_count,release_date,release_year,upload_date,genre,genres,acodec,abr,id,duration_string,playlist_index,playlist_count})j",
+                   "--print","post_process:YTM|P%(id)j","--print","after_move:YTM|F%(filepath)j",
                    "--progress","--progress-delta","0.4","--progress-template",
-                   "download:D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
-        if self.format == "MP3" {
+                   "download:YTM|D%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"]);
+        cmd.args(["--proxy", proxy, "--downloader", "native"]);
+        if self.private {
+            cmd.arg("--no-cache-dir");
+        } else {
+            // --print implies quiet. Keep site-requested sleep notices on stdout.
+            cmd.arg("--no-quiet");
+        }
+        if metadata && self.audio() && self.format != "Original" {
+            cmd.args([
+                "--write-thumbnail",
+                "--convert-thumbnails",
+                "jpg",
+                "-o",
+                "thumbnail:cover.%(ext)s",
+            ]);
+        } else if metadata && self.format != "Original" {
+            cmd.arg("--embed-metadata");
+            if self.format != "WEBM" {
+                cmd.args(["--embed-thumbnail", "--convert-thumbnails", "jpg"]);
+            }
+        } else {
+            cmd.args(["--no-embed-metadata", "--no-embed-thumbnail"]);
+        }
+        if self.audio() && self.clip.is_some_and(|c| c.precise) {
+            cmd.args(["-f", exact.as_deref().unwrap_or("ba/b")]);
+        } else if matches!(self.format.as_str(), "Original" | "Original otimizado") {
+            cmd.args(["-f", exact.as_deref().unwrap_or("ba")]);
+        } else if self.audio() {
+            let codec = match self.format.as_str() {
+                "Opus" => "opus",
+                "AAC" => "m4a",
+                "OGG Vorbis" => "vorbis",
+                _ => "mp3",
+            };
             cmd.args([
                 "-f",
-                "ba/b",
+                exact.as_deref().unwrap_or("ba/b"),
                 "-x",
                 "--audio-format",
-                "mp3",
+                codec,
                 "--audio-quality",
             ])
             .arg(self.quality.replace(" kbps", "K"));
         } else {
-            let height = if self.quality == "4K" {
-                "2160"
+            let height = self.height().expect("validated height");
+            if exact.is_some() || self.format == "MKV" {
+                let selector =
+                    exact.unwrap_or_else(|| format!("bv[height<={height}]+ba/b[height<={height}]"));
+                let ext = self.format.to_lowercase();
+                cmd.args([
+                    "-f",
+                    &selector,
+                    "--merge-output-format",
+                    &ext,
+                    "--remux-video",
+                    &ext,
+                ]);
             } else {
-                self.quality.trim_end_matches('p')
-            };
-            let (ext, audio) = if self.format == "MP4" {
-                ("mp4", "m4a")
-            } else {
-                ("webm", "webm")
-            };
-            cmd.arg("-f").arg(format!("bv[ext={ext}][height<={height}]+ba[ext={audio}]/b[ext={ext}][height<={height}]"))
+                let (ext, audio) = if self.format == "MP4" {
+                    ("mp4", "m4a")
+                } else {
+                    ("webm", "webm")
+                };
+                cmd.arg("-f").arg(format!("bv[ext={ext}][height<={height}]+ba[ext={audio}]/b[ext={ext}][height<={height}]"))
                .args(["--merge-output-format",ext]);
+            }
         }
         // Integration fixtures are available only in the Rust test binary.
         #[cfg(test)]
         if folder.join("fixture.json").exists() {
+            if self.limit > 0 {
+                cmd.arg("--limit-rate").arg(format!("{}K", self.limit));
+            }
             if folder.join("throttle").exists() {
                 cmd.args([
                     "--limit-rate",
@@ -120,8 +254,16 @@ impl Request {
                     "0",
                 ]);
             }
+            if cached {
+                cmd.args(["--enable-file-urls", "--load-info-json", "-"]);
+                return cmd;
+            }
             cmd.args(["--enable-file-urls", "--load-info-json"])
                 .arg(folder.join("fixture.json"));
+            return cmd;
+        }
+        if cached {
+            cmd.args(["--load-info-json", "-"]);
             return cmd;
         }
         cmd.arg(if self.url.contains("/playlist?") {
@@ -135,20 +277,88 @@ impl Request {
     }
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
+    Scheduled,
     Active,
     Paused,
     Done,
     Error,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Transport {
+    pub connections: u32,
+    pub attempts: u32,
+    pub connect_after_ms: u64,
+    pub dns_ms: Option<u64>,
+    pub tcp_ms: Option<u64>,
+    pub encrypted_after_ms: Option<u64>,
+    pub throttled_ms: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Timing {
+    pub transport: Option<Transport>,
+    pub site_wait_ms: Option<u64>,
+    pub internal_retries: u32,
+    pub dispatch_ms: Option<u64>,
+    pub metadata_enabled: bool,
+    pub lookup: Option<crate::preview::LookupTiming>,
+    pub before_priority: Option<bool>,
+    pub lookup_ms: Option<u64>,
+    pub cache_age_ms: Option<u64>,
+    pub ready_ms: Option<u64>,
+    pub waiting_ms: Option<u64>,
+    pub slot_ms: Option<u64>,
+    pub spawn_ms: Option<u64>,
+    pub metadata_ms: Option<u64>,
+    pub priority_progress_ms: Option<u64>,
+    pub retry: bool,
+    pub parallel: usize,
+    pub bytes_per_second: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Media {
+    #[serde(default)]
+    pub album: Option<crate::engine::Album>,
+    #[serde(default)]
+    pub audio_warning: String,
+    #[serde(default)]
+    pub finished_at: u64,
+    #[serde(default)]
+    pub pattern: String,
+    #[serde(default)]
+    pub position: usize,
+    #[serde(default)]
+    pub caption_warning: String,
+    #[serde(default)]
+    pub batch_id: u64,
+    #[serde(default)]
+    pub organization: crate::engine::Group,
+    #[serde(default)]
+    pub playlist: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<Timing>,
+    #[serde(default)]
+    pub transferring: bool,
     pub id: u64,
+    #[serde(default)]
+    pub priority: bool,
+    #[serde(default)]
+    pub first_progress_ms: Option<u64>,
+    #[serde(default)]
+    pub cache_hit: bool,
+    #[serde(default)]
+    pub metadata: bool,
     #[serde(flatten)]
     pub request: Request,
+    #[serde(default)]
+    pub scheduled_at: Option<u64>,
     pub state: Status,
     pub title: String,
     pub channel: String,
@@ -163,6 +373,8 @@ pub struct Media {
     pub error: Option<String>,
     pub file: Option<String>,
     pub completed: usize,
+    pub destination: std::path::PathBuf,
+    pub files: Vec<String>,
 }
 
 impl Media {
@@ -174,10 +386,26 @@ impl Media {
         };
         Self {
             id,
+            batch_id: id,
+            album: None,
+            audio_warning: String::new(),
+            finished_at: 0,
+            pattern: String::new(),
+            position: 1,
+            caption_warning: String::new(),
+            organization: Default::default(),
+            playlist: String::new(),
             request,
             title: title.into(),
             channel: "YouTube".into(),
+            scheduled_at: None,
             state: Status::Active,
+            timing: None,
+            transferring: false,
+            priority: false,
+            first_progress_ms: None,
+            cache_hit: false,
+            metadata: false,
             phase: "Na fila".into(),
             thumbnail: None,
             duration: None,
@@ -189,25 +417,42 @@ impl Media {
             error: None,
             file: None,
             completed: 0,
+            destination: Default::default(),
+            files: vec![],
         }
     }
+    pub fn completed_file(line: &str) -> Option<(String, u64)> {
+        let path = serde_json::from_str::<String>(line.strip_prefix('F')?).ok()?;
+        let metadata = std::fs::metadata(&path).ok()?;
+        metadata.is_file().then_some((path, metadata.len()))
+    }
+    pub fn finish_file(&mut self, path: String, size: u64) {
+        self.mb = size as f64 / 1e6;
+        if !self.files.contains(&path) {
+            self.files.push(path.clone())
+        }
+        self.file = Some(path);
+        self.completed += 1;
+    }
     pub fn update(&mut self, line: &str) {
+        if let Some(delay) = line
+            .strip_prefix("[download] Sleeping ")
+            .and_then(|s| s.strip_suffix(" seconds as required by the site..."))
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|s| s.is_finite() && *s >= 0.)
+        {
+            if self.first_progress_ms.is_none() {
+                if let Some(timing) = self.timing.as_mut() {
+                    let ms = timing.site_wait_ms.get_or_insert(0);
+                    *ms = ms.saturating_add((delay * 1000.).round() as u64);
+                }
+            }
+            return;
+        }
         if line.starts_with('P') {
             self.phase = "Processando".into();
             self.speed = 0.;
             self.eta = None;
-            return;
-        }
-        if let Some(data) = line.strip_prefix('F') {
-            if let Ok(path) = serde_json::from_str::<String>(data) {
-                if let Ok(meta) = std::fs::metadata(&path) {
-                    if meta.is_file() {
-                        self.mb = meta.len() as f64 / 1e6;
-                        self.file = Some(path);
-                        self.completed += 1;
-                    }
-                }
-            }
             return;
         }
         if let Some(data) = line.strip_prefix('M') {
@@ -228,7 +473,7 @@ impl Media {
                 .as_str()
                 .filter(|id| valid_id(id) && id.len() == 11)
                 .map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"));
-            self.phase = "Preparando".into();
+            self.phase = "Conectando à mídia".into();
             self.percent = 0.;
             self.mb = 0.;
             self.speed = 0.;
@@ -274,7 +519,6 @@ mod tests {
         }
         for s in [
             "https://youtu.be/abcdefghijk?t=22",
-            "https://music.youtube.com/watch?v=abcdefghijk&list=PL1",
             "https://youtube.com/shorts/abcdefghijk",
         ] {
             assert_eq!(
@@ -292,6 +536,11 @@ mod tests {
                 url: String::new(),
                 format: "MP3".into(),
                 quality: "128 kbps".into(),
+                limit: 0,
+                private: false,
+                selection: None,
+                captions: None,
+                clip: None,
             },
         );
         m.update(r#"M{"title":"Teste","id":"1234567890A"}"#);
@@ -300,5 +549,54 @@ mod tests {
         m.update("P");
         assert_eq!(m.speed, 0.);
         assert_eq!(m.title, "Teste");
+    }
+}
+
+// Keep the diagnostic prefix, never a URL, local path, command or authentication tail.
+pub fn diagnostic(reason: &str) -> String {
+    let mut parts = Vec::new();
+    for word in reason.split_whitespace() {
+        let lower = word.to_ascii_lowercase();
+        if word.contains(['/', '\\', '@', '=', '?', '&'])
+            || word.len() > 90
+            || [
+                "cookie",
+                "password",
+                "authorization",
+                "token",
+                "bearer",
+                "secret",
+                "credential",
+                "api-key",
+                "apikey",
+                "proxy",
+                "signature",
+                "session",
+                "header",
+            ]
+            .iter()
+            .any(|key| lower.contains(key))
+        {
+            parts.push("[oculto]");
+            break;
+        }
+        parts.push(word);
+    }
+    parts.join(" ").chars().take(480).collect()
+}
+#[test]
+fn diagnostic_omits_secrets() {
+    let clean = "ERROR: [youtube] 00000000000: This video is unavailable";
+    assert_eq!(diagnostic(clean), clean);
+    for tail in [
+        "Authorization: Bearer secret",
+        "https://host/?key=secret",
+        "C:\\private\\secret",
+        "cookies secret",
+    ] {
+        assert_eq!(
+            diagnostic(&format!("{clean} {tail}")),
+            format!("{clean} [oculto]")
+        );
     }
 }

@@ -11,6 +11,26 @@
     <header data-tauri-drag-region>
       <img src="/logo.svg" alt="" width="28" height="28" />
       <strong>YT-Media-Downloader</strong>
+      <button
+        id="privateMode"
+        title="Ativar modo incógnito"
+        aria-pressed="false"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        >
+          <path d="M6 10 8.5 3.5 12 4.5 15.5 3.5 18 10M2 11h20" />
+          <circle cx="6.5" cy="17.5" r="3.5" />
+          <circle cx="17.5" cy="17.5" r="3.5" />
+          <path d="M10 17q2-2 4 0" /></svg
+        ><span hidden>Incógnito</span>
+      </button>
       <button id="settings" title="Configurações">
         <i data-icon="Settings"></i>
       </button>
@@ -26,6 +46,12 @@
     <main>
       <div class="container">
         <h1>Downloads</h1>
+        <div id="privateNote" hidden>
+          <strong>Modo incógnito</strong>
+          Novos downloads ficam fora do histórico salvo. Ao fechar, arquivos
+          concluídos permanecem e tarefas privadas incompletas são descartadas.
+          O YouTube e sua rede ainda podem ver a atividade.
+        </div>
         <form id="add">
           <div class="url field">
             <i data-icon="Link2"></i>
@@ -40,11 +66,33 @@
               <i data-icon="Clipboard"></i><span>Colar</span>
             </button>
           </div>
+          <button
+            id="bulk"
+            type="button"
+            title="Colar vários links ou importar .txt"
+          >
+            <i data-icon="ListChecks"></i>Em lote
+          </button>
           <button class="primary"><i data-icon="Plus"></i>Novo download</button>
         </form>
+        <div id="clipboardSuggestion" hidden>
+          <i data-icon="Clipboard"></i> Link do YouTube copiado
+          <button id="reviewLink">Revisar</button
+          ><button id="dismissLink" title="Ignorar link">
+            <i data-icon="X"></i>
+          </button>
+        </div>
         <section id="toolbar" aria-label="Filtrar downloads">
           <nav></nav>
           <div id="tools">
+            <button
+              id="clearDone"
+              title="Limpar concluídos da lista"
+              aria-label="Limpar concluídos da lista"
+              hidden
+            >
+              <i data-icon="ListX"></i>
+            </button>
             <button id="search" title="Pesquisar downloads">
               <i data-icon="Search"></i>
             </button>
@@ -66,54 +114,728 @@
         <section id="list" aria-label="Lista de downloads"></section>
       </div>
     </main>
+    <section id="countdown" hidden aria-label="Desligamento">
+      <i data-icon="Power"></i><strong id="powerTime" role="timer"></strong>
+      <button id="stopPower">Cancelar desligamento</button>
+    </section>
     <footer>
       <div id="status"></div>
+      <button
+        id="power"
+        aria-pressed="false"
+        title="Desligar o PC ao concluir a fila"
+      >
+        <i data-icon="Power"></i><span>Desligar ao concluir</span>
+      </button>
       <button id="folder"><i data-icon="FolderOpen"></i>Abrir pasta</button>
     </footer>
     <dialog>
       <form id="options">
         <div class="heading">
-          <h2></h2>
+          <h2>Novo download</h2>
+          <div class="segments" id="mode">
+            <button type="button" id="simple">Simples</button
+            ><button type="button" id="advanced">Avançado</button>
+          </div>
           <button type="button" id="cancel" title="Fechar">
             <i data-icon="X"></i>
           </button>
         </div>
         <label id="source"
-          >Link do YouTube<input
+          >Link do YouTube
+          <input
             id="link"
             required
             type="url"
-            placeholder="https://www.youtube.com/..."
+            placeholder="Cole o link do vídeo, música ou playlist"
             autocomplete="off"
-        /></label>
-        <div class="pair">
-          <label
-            >Formato<select id="format">
-              <option>MP4</option>
-              <option>MP3</option>
-              <option>WEBM</option>
-            </select></label
-          >
-          <label>Qualidade<select id="quality"></select></label>
+          />
+        </label>
+        <div id="preview" aria-live="polite">
+          <div id="cover">
+            <i data-icon="Video"></i><img id="photo" alt="" hidden /><small
+              id="duration"
+            ></small>
+          </div>
+          <div class="preview-copy">
+            <strong id="mediaTitle"></strong><span id="author"></span>
+          </div>
+          <button id="retry" type="button" hidden title="Atualizar análise">
+            <i data-icon="RefreshCw"></i>
+          </button>
         </div>
-        <p>
-          Os arquivos serão salvos em Downloads. Para vídeos, será usada a
-          melhor resolução disponível até o limite escolhido. Para baixar uma
-          playlist inteira, cole o link da playlist.
-        </p>
-        <button class="primary" id="submit"></button>
+        <div id="streams" hidden>
+          <div class="segments" id="trackTabs">
+            <button type="button">Vídeo + áudio</button
+            ><button type="button">Só vídeo</button
+            ><button type="button">Só áudio</button>
+          </div>
+          <div id="trackList" tabindex="0">
+            <table>
+              <thead>
+                <tr>
+                  <th>Resolução</th>
+                  <th>FPS</th>
+                  <th>Codec</th>
+                  <th>Faixa dinâmica</th>
+                  <th>Taxa</th>
+                  <th>Tamanho</th>
+                  <th>ID</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="trackChoices">
+            <label id="trackSound"
+              >Faixa de áudio<select id="soundTrack"></select
+            ></label>
+            <label
+              ><span id="outLabel">Contêiner</span
+              ><select id="output"></select
+            ></label>
+            <label id="convert">Taxa de saída<select id="rate"></select></label>
+          </div>
+          <p id="summary" aria-live="polite"></p>
+        </div>
+        <div class="pair" id="basic">
+          <label>Formato<select id="format"></select></label>
+          <label id="qualityLabel"
+            ><span>Qualidade</span
+            ><select id="quality"></select
+          ></label>
+        </div>
+        <div class="paths">
+          <div id="location">
+            <span>Salvar em</span>
+            <button id="choose" type="button">
+              <i data-icon="FolderOpen"></i><span id="directory">Downloads</span
+              ><span>Alterar</span>
+            </button>
+          </div>
+        </div>
+        <details class="captions" id="captionBox" hidden>
+          <summary>Legendas · Opcional</summary>
+          <div class="pair">
+            <label
+              >Buscar idioma<input
+                id="captionFilter"
+                placeholder="Português, en…" /></label
+            ><label
+              >Formato<select id="captionFormat">
+                <option value="srt">SRT</option>
+                <option value="vtt">VTT</option>
+              </select></label
+            >
+          </div>
+          <div id="captionList"></div>
+          <p>
+            Até oito idiomas, uma origem por idioma. Os arquivos ficam ao lado
+            do vídeo.
+          </p>
+        </details>
+        <div class="schedule" id="clipBox" hidden>
+          <label class="switchTime"
+            ><input id="clipOn" type="checkbox" /> Recortar mídia</label
+          >
+          <div id="clipPanel" hidden>
+            <div id="clipBar">
+              <input
+                type="range"
+                min="0"
+                id="clipLeft"
+                aria-label="Ajustar início"
+              />
+              <input
+                type="range"
+                min="0"
+                id="clipRight"
+                aria-label="Ajustar fim"
+              />
+            </div>
+            <div class="pair">
+              <label
+                >Início<input
+                  id="clipStart"
+                  maxlength="9"
+                  autocomplete="off"
+                  spellcheck="false"
+              /></label>
+              <label
+                >Fim<input
+                  id="clipEnd"
+                  maxlength="9"
+                  autocomplete="off"
+                  spellcheck="false"
+              /></label>
+            </div>
+            <output id="clipLength" aria-live="polite"></output>
+            <label
+              >Método de recorte<select id="clipMode">
+                <option value="precise">Preciso</option>
+                <option value="fast">Rápido</option>
+              </select></label
+            >
+            <p id="clipHelp"></p>
+            <p id="clipOriginal" hidden>
+              O formato original exige o método rápido.
+            </p>
+            <p>
+              A mídia completa é baixada temporariamente. Só o trecho é salvo.
+              As legendas selecionadas serão ajustadas ao trecho salvo.
+            </p>
+          </div>
+        </div>
+        <div class="schedule" id="singleTime"></div>
+        <p id="hint"></p>
+        <div id="problem" role="alert" hidden></div>
+        <button class="primary" id="submit">Iniciar download</button>
       </form>
     </dialog>
     <div id="menu" hidden>
+      <button id="prioritize">
+        <i data-icon="ChevronsUp"></i><span>Priorizar</span>
+      </button>
+      <button id="editTime">
+        <i data-icon="Clock3"></i><span>Editar horário</span>
+      </button>
+      <button id="unschedule">
+        <i data-icon="CirclePause"></i>Cancelar agendamento
+      </button>
       <button id="details"><i data-icon="Info"></i>Detalhes</button>
-      <button id="remove"><i data-icon="Trash2"></i>Remover da lista</button>
+      <button id="recycle"><i data-icon="Trash2"></i>Enviar à Lixeira</button>
+      <button id="remove"><i data-icon="ListMinus"></i>Remover da lista</button>
     </div>
+    <dialog id="timeDialog" aria-labelledby="timeTitle">
+      <h2 id="timeTitle">Agendar download</h2>
+      <div class="schedule" id="editField"></div>
+      <p id="timeError" role="alert" hidden></p>
+      <div class="actions">
+        <button id="backTime">Voltar</button
+        ><button id="saveTime" class="primary">Salvar horário</button>
+      </div>
+    </dialog>
+    <dialog id="powerDialog" aria-labelledby="powerTitle">
+      <h2 id="powerTitle">Desligar o PC ao concluir?</h2>
+      <p>
+        Somente nesta sessão. Após o último download e a última conversão, você
+        terá 60 segundos para cancelar. Salve seus documentos antes de ativar.
+      </p>
+      <p>
+        Pausas, falhas e novas tarefas cancelam o desligamento. Deixe a janela
+        visível durante a contagem.
+      </p>
+      <div class="actions">
+        <button id="backPower" autofocus>Voltar</button
+        ><button id="armPower" class="primary">Ativar nesta sessão</button>
+      </div>
+    </dialog>
+    <dialog id="clearDialog" aria-labelledby="clearTitle">
+      <h2 id="clearTitle">Limpar todos os concluídos?</h2>
+      <p>
+        Os arquivos continuarão nas suas pastas. Downloads ativos, pausados e
+        com falha permanecerão na lista.
+      </p>
+      <div class="actions">
+        <button id="keepDone">Cancelar</button
+        ><button id="confirmClear" class="primary">Limpar lista</button>
+      </div>
+    </dialog>
     <dialog id="info">
       <div class="heading">
         <h2>Detalhes</h2>
         <button title="Fechar"><i data-icon="X"></i></button>
       </div>
       <div id="description"></div>
+      <div id="performance" hidden>
+        <pre id="measurements"></pre>
+        <button id="copyTiming" type="button" class="primary">
+          Copiar diagnóstico sem dados pessoais
+        </button>
+      </div>
+    </dialog>
+
+    <dialog id="prefs" aria-labelledby="settingsTitle">
+      <div class="heading">
+        <h2 id="settingsTitle">Configurações</h2>
+        <button id="dismiss" title="Fechar"><i data-icon="X"></i></button>
+      </div>
+      <div class="prefBody">
+        <aside aria-label="Categorias">
+          <button><i data-icon="Settings"></i>Geral</button>
+          <button><i data-icon="FolderOpen"></i>Downloads</button>
+          <button><i data-icon="Gauge"></i>Rede</button>
+          <button><i data-icon="Video"></i>Vídeo</button>
+          <button><i data-icon="Music2"></i>Áudio</button>
+          <button id="appearanceTab">
+            <i data-icon="Palette"></i>Aparência
+          </button>
+          <button id="statsTab">
+            <i data-icon="ChartColumn"></i>Estatísticas
+          </button>
+          <button id="updatesTab">
+            <i data-icon="RefreshCw"></i>Atualizações
+          </button>
+          <button><i data-icon="Info"></i>Sobre</button>
+        </aside>
+        <div class="pages">
+          <section>
+            <h2>Geral</h2>
+            <p>Escolha como começar cada download.</p>
+            <div class="card">
+              <h4>Modo de seleção</h4>
+              <button class="choice" id="prefSimple">
+                <i data-icon="Download"></i
+                ><span
+                  >Simples<small
+                    >Escolha o formato e a qualidade. O aplicativo combina as
+                    faixas para você.</small
+                  ></span
+                >
+              </button>
+              <button class="choice" id="prefAdvanced">
+                <i data-icon="Settings"></i
+                ><span
+                  >Avançado<small
+                    >Compare codecs, FPS, HDR e tamanhos. Escolha as faixas de
+                    vídeo e áudio.</small
+                  ></span
+                >
+              </button>
+            </div>
+            <div class="card">
+              <h4>Notificações</h4>
+              <label class="check"
+                ><input id="notifications" type="checkbox" />Avisar ao concluir
+                ou falhar</label
+              >
+              <p>Um aviso por lote. Downloads incógnitos ficam em silêncio.</p>
+            </div>
+            <div class="card">
+              <h4>Área de transferência</h4>
+              <label class="check"
+                ><input type="checkbox" id="watchClipboard" />Sugerir links
+                copiados do YouTube</label
+              >
+              <p>
+                Com o app aberto, você revisa cada link antes de baixar. A
+                leitura fica suspensa no modo incógnito.
+              </p>
+            </div>
+            <div class="card">
+              <h4>Novo download</h4>
+              <label
+                >Tipo preferido<select id="prefType">
+                  <option>Vídeo + áudio</option>
+                  <option>Só áudio</option>
+                </select></label
+              >
+              <p>
+                Você pode trocar de modo a cada download. Links do YouTube Music
+                sempre abrem em áudio.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Downloads</h2>
+            <p>
+              As alterações valem para novas tarefas. A fila atual mantém seus
+              destinos.
+            </p>
+            <div class="card">
+              <h4>Pastas</h4>
+              <div class="pathTitle">Pasta principal</div>
+              <button class="path" id="prefFolder">
+                <i data-icon="FolderOpen"></i><span></span>Alterar
+              </button>
+              <label class="check"
+                ><input type="checkbox" id="separate" />Usar outra pasta para
+                arquivos de áudio</label
+              >
+              <button class="path" id="audioFolder">
+                <i data-icon="FolderOpen"></i><span></span>Alterar
+              </button>
+            </div>
+            <div class="card">
+              <h4>Nomes dos arquivos</h4>
+              <label
+                >Padrão personalizado<input
+                  id="pattern"
+                  maxlength="120"
+                  placeholder="Padrão do aplicativo"
+              /></label>
+              <div id="tokens">
+                <button data-field="id">ID</button
+                ><button data-field="taxa">Taxa</button
+                ><button data-field="resolucao">Resolução</button
+                ><button data-field="posicao">Posição</button
+                ><button data-field="artista">Artista</button
+                ><button data-field="album">Álbum</button
+                ><button data-field="titulo">Título</button
+                ><button id="nameDefault">Limpar</button>
+              </div>
+              <p>Exemplo de vídeo</p>
+              <output id="namePreview"></output>
+              <p>
+                Use os campos acima e separadores como “ - ”. Deixe em branco
+                para manter o padrão. A extensão é automática.
+              </p>
+            </div>
+            <div class="card">
+              <h4>Organização</h4>
+              <label
+                >Subpastas automáticas<select id="organization">
+                  <option value="flat">Pasta única</option>
+                  <option value="playlist">Por playlist</option>
+                  <option value="artist">Por artista ou canal</option>
+                  <option value="album">Por álbum</option>
+                </select></label
+              >
+              <p>
+                Faixas sem álbum vão para “Sem álbum”. No modo por playlist,
+                links avulsos ficam na pasta escolhida.
+              </p>
+            </div>
+            <div class="card">
+              <h4>Metadados</h4>
+              <label class="check"
+                ><input id="metadata" type="checkbox" />Incluir artista, álbum e
+                capa</label
+              >
+              <p>
+                Usa as informações disponíveis no YouTube para novos vídeos e
+                músicas. WebM recebe apenas texto. O áudio Original fica
+                intacto.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Rede</h2>
+            <p>As mudanças valem para a fila inteira assim que você salvar.</p>
+            <div class="card">
+              <h4>Velocidade global</h4>
+              <div class="pair">
+                <label
+                  >Limite total (Mbps)<input
+                    type="number"
+                    min="0.008192"
+                    max="8589.934592"
+                    step="any"
+                    placeholder="Sem limite"
+                    id="prefLimit"
+                /></label>
+                <label
+                  >Downloads simultâneos<select id="parallel">
+                    <option>1</option>
+                    <option>2</option>
+                    <option>3</option>
+                    <option>4</option>
+                  </select></label
+                >
+              </div>
+              <div id="split" aria-hidden="true"></div>
+              <p id="shareExample" aria-live="polite"></p>
+              <p>
+                Deixe o limite em branco para usar toda a banda disponível. 1
+                Mbps equivale a 125 kB/s.
+              </p>
+            </div>
+            <div class="card">
+              <h4>Prioridade</h4>
+              <p>
+                No menu de um download, escolha Priorizar. Ele passa para o
+                início da fila e, com o limite ativo, recebe duas cotas de
+                banda. As outras transferências recebem uma cada.
+              </p>
+              <p id="priorityExample"></p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Vídeo</h2>
+            <p>Preferências para vídeos do YouTube.</p>
+            <div class="card">
+              <h4>Formato de saída</h4>
+              <div class="pair">
+                <label
+                  >Contêiner preferido<select id="prefVideo">
+                    <option>MP4</option>
+                    <option value="WEBM">WebM</option>
+                    <option>MKV</option>
+                  </select></label
+                >
+                <label
+                  >Resolução máxima<select id="prefQuality">
+                    <option>4K</option>
+                    <option>1440p</option>
+                    <option>1080p</option>
+                    <option>720p</option>
+                    <option>480p</option>
+                    <option>360p</option>
+                  </select></label
+                >
+              </div>
+              <p>
+                O modo avançado mostra todas as resoluções encontradas. A
+                preferência orienta a seleção inicial.
+              </p>
+            </div>
+            <div class="card">
+              <h4>Compatibilidade</h4>
+              <p>
+                MP4 com H.264 e AAC costuma funcionar em mais aparelhos. Para
+                combinar vídeo VP9 com áudio AAC sem recodificar, escolha MKV.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Áudio</h2>
+            <p>Para músicas e downloads de áudio do YouTube.</p>
+            <div class="card">
+              <h4>Formato de saída</h4>
+              <div class="pair">
+                <label>Formato preferido<select id="prefAudio"></select></label>
+                <label>Taxa de saída<select id="prefRate"></select></label>
+              </div>
+              <p>
+                Original otimizado copia o áudio sem recodificar, troca WebM com
+                Opus por .opus e permite incluir capa e dados. Original mantém a
+                faixa disponibilizada pelo YouTube sem conversão. Aumentar a
+                taxa de saída não recupera detalhes da gravação.
+              </p>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Aparência</h2>
+            <p>Veja as mudanças aqui e salve para usá-las no aplicativo.</p>
+            <div class="card">
+              <h4>Personalização</h4>
+              <div class="pair">
+                <label
+                  >Tema<select id="theme">
+                    <option value="">Escuro original</option>
+                    <option value="ocean">Oceano</option>
+                    <option value="graphite">Grafite</option>
+                  </select></label
+                >
+                <label
+                  >Cor de destaque<select id="accent">
+                    <option value="">Violeta</option>
+                    <option value="blue">Azul</option>
+                    <option value="mint">Menta</option>
+                    <option value="rose">Rosa</option>
+                  </select></label
+                >
+              </div>
+            </div>
+            <div class="card">
+              <h4>Prévia</h4>
+              <div id="sample">
+                <i data-icon="Download"></i>Baixando vídeo<span>64%</span>
+              </div>
+              <div class="track"><div style="width: 64%"></div></div>
+              <button id="resetLook">Restaurar aparência original</button>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Estatísticas</h2>
+            <p>
+              Somente neste dispositivo. Downloads incógnitos ficam de fora.
+            </p>
+            <div class="card">
+              <label
+                >Período<select id="period">
+                  <option value="1">Hoje</option>
+                  <option selected value="7">Últimos 7 dias</option>
+                  <option value="30">Últimos 30 dias</option>
+                  <option value="0">Desde o início</option>
+                </select></label
+              >
+              <div id="stats" aria-live="polite"></div>
+              <p>
+                Volume dos arquivos de mídia concluídos. Cada item conta uma
+                vez, mesmo se você tentar novamente.
+              </p>
+            </div>
+            <div class="card">
+              <button id="resetStats">
+                <i data-icon="Trash2"></i>Zerar estatísticas
+              </button>
+              <p>Os arquivos e a fila serão mantidos.</p>
+            </div>
+          </section>
+          <section hidden id="updates">
+            <h2>Atualizações</h2>
+            <label class="check"
+              ><input type="checkbox" id="autoUpdates" />Verificar ao abrir o
+              aplicativo</label
+            >
+            <p>A instalação só começa com sua confirmação.</p>
+            <div class="card">
+              <div class="updateHeader">
+                <div>
+                  <h4>Aplicativo</h4>
+                  <strong id="appVersion">YT-Media-Downloader</strong>
+                </div>
+                <button id="checkApp">
+                  <i data-icon="RefreshCw"></i>Verificar
+                </button>
+              </div>
+              <p role="status" id="appStatus"></p>
+              <p id="changes" hidden></p>
+              <div class="updateActions" id="appActions" hidden>
+                <button class="primary" id="installApp">
+                  Instalar e reiniciar
+                </button>
+                <button id="laterApp">Mais tarde</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="updateHeader">
+                <div>
+                  <h4>Extrator de mídia</h4>
+                  <strong id="ytVersion">yt-dlp</strong>
+                </div>
+                <button id="checkYt">
+                  <i data-icon="RefreshCw"></i>Verificar
+                </button>
+              </div>
+              <p role="status" id="ytStatus"></p>
+              <div class="updateActions" id="ytActions" hidden>
+                <button class="primary" id="installYt">Atualizar yt-dlp</button>
+                <button id="laterYt">Mais tarde</button>
+              </div>
+              <button id="resetYt" hidden></button>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Sobre</h2>
+            <p>YT-Media-Downloader para Windows x64</p>
+            <div class="card">
+              <h4>Versão 0.9.10 · Candidata</h4>
+              <p>
+                Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
+                FFmpeg e FFprobe.
+              </p>
+              <p>Use apenas conteúdo que você tem autorização para baixar.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div id="prefError" role="alert" hidden></div>
+      <div class="actions">
+        <button id="defaults">
+          <i data-icon="RefreshCw"></i>Restaurar padrões</button
+        ><button id="abort">Cancelar</button
+        ><button id="save" class="primary">Salvar preferências</button>
+      </div>
+    </dialog>
+    <dialog id="duplicates" aria-labelledby="duplicateTitle">
+      <form method="dialog">
+        <h2 id="duplicateTitle">Download repetido</h2>
+        <p></p>
+        <div class="actions">
+          <button value="cancel" autofocus>Cancelar</button>
+          <button id="skipDuplicates" value="skip">Pular repetidos</button>
+          <button class="primary" value="copy">Salvar cópia</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="confirmStats">
+      <h2>Zerar estatísticas?</h2>
+      <p>
+        Apaga os contadores de todos os períodos imediatamente. Seus arquivos e
+        a fila serão mantidos.
+      </p>
+      <div class="actions">
+        <button id="keepStats" autofocus>Cancelar</button
+        ><button class="primary" id="eraseStats">Zerar tudo</button>
+      </div>
+    </dialog>
+    <dialog id="discard">
+      <h2>Descartar alterações?</h2>
+      <p>As preferências ainda não foram salvas.</p>
+      <div class="actions">
+        <button id="stay">Continuar editando</button
+        ><button class="primary" id="leave">Descartar</button>
+      </div>
+    </dialog>
+    <dialog id="batch" aria-labelledby="batchHeading">
+      <div class="heading">
+        <h2 id="batchHeading">Download em lote</h2>
+        <button id="batchClose" title="Fechar"><i data-icon="X"></i></button>
+      </div>
+      <div id="batchSource">
+        <label for="links">Links do YouTube e do YouTube Music</label>
+        <textarea
+          id="links"
+          placeholder="Cole vídeos ou playlists, um link por linha"
+          spellcheck="false"
+        ></textarea>
+        <div class="batchLine">
+          <button id="fileOpen">
+            <i data-icon="FolderOpen"></i>Importar .txt
+          </button>
+          <input type="file" id="textFile" accept=".txt,text/plain" hidden />
+          <small>Texto em UTF-8 · até 1 MiB</small>
+        </div>
+      </div>
+      <div id="batchReview" hidden>
+        <div id="batchIntro">
+          <strong id="batchName"></strong>
+          <small id="batchNotice"></small>
+        </div>
+        <div id="batchPresets" class="batchLine">
+          <label>Formato<select id="groupFormat"></select></label>
+          <label
+            ><span id="groupLabel">Resolução máxima</span
+            ><select id="groupQuality"></select
+          ></label>
+          <button id="applyGroup">Aplicar aos marcados</button>
+        </div>
+        <details class="captions" id="batchCaptions">
+          <summary>Legendas dos vídeos · Opcional</summary>
+          <div class="batchLine">
+            <label
+              >Manuais<input id="manualCodes" placeholder="pt-BR, en" /></label
+            ><label>Automáticas<input id="autoCodes" placeholder="es" /></label
+            ><label
+              >Formato<select id="batchCaptionFormat">
+                <option value="srt">SRT</option>
+                <option value="vtt">VTT</option>
+              </select></label
+            >
+          </div>
+          <p>
+            Até oito códigos diferentes. Se faltar uma legenda, o vídeo será
+            salvo com um aviso.
+          </p>
+        </details>
+        <div class="batchLine" id="batchTools">
+          <label><input type="checkbox" id="markAll" />Todos</label>
+          <span id="batchCount" aria-live="polite"></span>
+          <small>Altere o formato e a qualidade em cada linha</small>
+        </div>
+        <div id="batchRows"></div>
+        <div id="batchPages" class="batchLine" hidden>
+          <button id="prevPage">Anterior</button><small id="pageNumber"></small
+          ><button id="nextPage">Próxima</button>
+        </div>
+        <div class="schedule" id="batchTime"></div>
+        <div id="batchDest" class="batchLine">
+          <button id="batchFolder" title="Escolher uma pasta para o lote">
+            <i data-icon="FolderOpen"></i><span></span>
+          </button>
+        </div>
+      </div>
+      <p id="batchMessage" role="status" hidden></p>
+      <div class="actions">
+        <button id="backToLinks" hidden>Editar links</button>
+        <button id="batchCancel">Cancelar</button>
+        <button class="primary" id="inspectBatch">Analisar links</button>
+        <button class="primary" id="startBatch" hidden>
+          Baixar selecionados
+        </button>
+      </div>
     </dialog>
     <div id="toast" role="status" hidden></div>
   </body>

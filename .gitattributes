@@ -3,3 +3,5 @@
 *.ico binary
 *.icns binary
 *.webp binary
+*.sig binary
+SHA2-256SUMS -text

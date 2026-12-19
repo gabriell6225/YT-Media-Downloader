@@ -1,5 +1,22 @@
+mod automation;
+mod bandwidth;
+mod clip;
+#[cfg(windows)]
+pub use automation::PowerStatus;
+pub use clip::Clip;
+mod prepare;
+pub use prepare::{Candidate, Interest};
+mod library;
+mod music;
+pub use music::Album;
+mod settings;
+mod statistics;
+mod storage;
 use crate::media::{Media, Request, Status};
+pub use library::{Conflict, Group};
 use serde::Deserialize;
+pub use settings::Settings;
+pub use statistics::Outcome;
 use std::{
     fs,
     io::{BufRead, BufReader},
@@ -10,7 +27,7 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Deserialize, Clone, Copy)]
@@ -19,20 +36,77 @@ pub enum Action {
     Pause,
     Resume,
     Remove,
+    Prioritize,
+    Clear,
 }
 
+#[derive(serde::Serialize, Deserialize, Clone)]
 struct Task {
     media: Media,
     work: PathBuf,
+    #[serde(skip)]
     running: Option<Arc<AtomicBool>>,
+    #[serde(skip)]
+    worker: Option<thread::Thread>,
+    #[serde(skip)]
     removed: bool,
+    #[serde(skip)]
+    held: bool,
+    #[serde(skip)]
+    attempts: u8,
+    #[serde(skip)]
+    interest: Option<(Interest, Instant)>,
+    #[serde(skip)]
+    promoted: Option<Instant>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchItem {
+    #[serde(default)]
+    album: Option<Album>,
+    #[serde(default)]
+    position: usize,
+    request: Request,
+    title: String,
+    #[serde(default)]
+    playlist: String,
+}
+impl BatchItem {
+    pub fn single(request: Request) -> Self {
+        Self {
+            request,
+            title: String::new(),
+            album: None,
+            position: 1,
+            playlist: String::new(),
+        }
+    }
 }
 
 #[derive(Clone)]
 pub struct Queue {
-    tools: PathBuf,
+    artwork: Arc<Mutex<music::Artwork>>,
+    audio_files: Arc<Mutex<library::AudioIndex>>,
+    pub(crate) tools: PathBuf,
+    #[cfg(test)]
     folder: PathBuf,
+    pub(crate) picked: Arc<Mutex<Vec<PathBuf>>>,
+    settings: Arc<Mutex<Settings>>,
+    governor: bandwidth::Governor,
+    default_folder: PathBuf,
+    store: Option<PathBuf>,
+    pub(crate) preview: Arc<crate::preview::Probe>,
+    prepared: Arc<crate::preview::Probe>,
+    preparing: Arc<Mutex<prepare::Pool>>,
+    #[cfg(test)]
+    lookup: Option<prepare::Lookup>,
     tasks: Arc<Mutex<Vec<Task>>>,
+    // Serialize durable changes, but never wait for the disk while holding the task lock.
+    disk: Arc<Mutex<()>>,
+    save_pending: Arc<AtomicBool>,
+    power: Arc<Mutex<automation::Power>>,
+    stopping: Arc<AtomicBool>,
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -40,72 +114,259 @@ impl Queue {
     pub fn new(tools: PathBuf, folder: PathBuf) -> Self {
         Self {
             tools,
-            folder,
+            artwork: Default::default(),
+            audio_files: Default::default(),
+            #[cfg(test)]
+            folder: folder.clone(),
+            picked: Default::default(),
+            governor: Default::default(),
+            settings: Arc::new(Mutex::new(Settings::defaults(folder.clone()))),
+            default_folder: folder,
+            store: None,
+            preview: Default::default(),
+            prepared: Default::default(),
+            preparing: Default::default(),
+            #[cfg(test)]
+            lookup: None,
             tasks: Default::default(),
+            disk: Default::default(),
+            save_pending: Default::default(),
+            power: Default::default(),
+            stopping: Default::default(),
         }
     }
     pub fn list(&self) -> Vec<Media> {
-        self.tasks
+        let mut media: Vec<_> = self
+            .tasks
             .lock()
             .unwrap()
             .iter()
             .rev()
             .filter(|t| !t.removed)
-            .map(|t| t.media.clone())
-            .collect()
+            .map(|t| {
+                let mut m = t.media.clone();
+                if let (Some(promoted), Some(timing)) = (t.promoted, m.timing.as_mut()) {
+                    if m.priority && m.state == Status::Active {
+                        timing.waiting_ms = Some(promoted.elapsed().as_millis() as u64);
+                    }
+                }
+                m.transferring =
+                    t.running.is_some() && m.state == Status::Active && m.phase != "Na fila";
+                m
+            })
+            .collect();
+        media.sort_by_key(|m| !m.priority);
+        media
     }
+    #[cfg(test)]
     pub fn add(&self, request: Request) -> Result<u64, String> {
-        let request = request.validate()?;
+        Ok(self.add_batch(vec![BatchItem::single(request)], false)?[0])
+    }
+    #[cfg(test)]
+    pub fn add_batch(&self, items: Vec<BatchItem>, use_picked: bool) -> Result<Vec<u64>, String> {
+        self.submit(items, use_picked, Conflict::Ask)
+    }
+    #[cfg(test)]
+    pub fn submit(
+        &self,
+        items: Vec<BatchItem>,
+        use_picked: bool,
+        policy: Conflict,
+    ) -> Result<Vec<u64>, String> {
+        self.enqueue(items, use_picked, policy, None)
+    }
+    pub fn enqueue(
+        &self,
+        items: Vec<BatchItem>,
+        use_picked: bool,
+        policy: Conflict,
+        scheduled_at: Option<u64>,
+    ) -> Result<Vec<u64>, String> {
+        let folder = if use_picked {
+            let picked = self.picked.lock().unwrap();
+            Some(picked.last().cloned().ok_or("Escolha uma pasta.")?)
+        } else {
+            None
+        };
+        if items.is_empty() || items.len() > 300 {
+            return Err("Selecione entre 1 e 300 itens.".into());
+        }
+        let settings = self.settings.lock().unwrap().clone();
+        let _writer = self.disk.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("Aplicativo encerrando.".into());
+        }
+        let mut tasks = self.tasks.lock().unwrap().clone();
+        automation::validate(scheduled_at)?;
+        let mut index = library::Index::default();
+        let audio = self.audio_index();
+        let mut accepted = vec![];
+        let mut duplicates = vec![];
+        for (i, mut item) in items.into_iter().enumerate() {
+            if item.position == 0 {
+                item.position = i + 1;
+            }
+            item.request = item.request.validate()?;
+            let dest = folder
+                .clone()
+                .unwrap_or_else(|| settings.destination(item.request.audio()));
+            if !matches!(policy, Conflict::Copy)
+                && (audio.conflict(&item.request, &dest)
+                    || index.conflict(&item.request, &dest, &tasks, settings.organization)
+                    || accepted
+                        .iter()
+                        .any(|prior: &BatchItem| prior.request == item.request))
+            {
+                duplicates.push((i + 1).to_string());
+                continue;
+            }
+            accepted.push(item)
+        }
+        if !duplicates.is_empty() && matches!(policy, Conflict::Ask) {
+            return Err(format!("DUPLICATE|{}", duplicates.join(",")));
+        }
+        let items = accepted;
+        if items.is_empty() {
+            return Ok(vec![]);
+        }
+        if tasks.len() + items.len() > 300 {
+            let free = 300_usize.saturating_sub(tasks.len());
+            return Err(format!("A fila tem {free} vagas. Selecione menos itens."));
+        }
+        // Prepare a private copy. Publish only the new tasks after committing the whole batch.
+        let before = tasks.len();
+        let mut ids = Vec::with_capacity(items.len());
+        let result = items.into_iter().enumerate().try_for_each(|(i, item)| {
+            let dest = folder
+                .clone()
+                .unwrap_or_else(|| settings.destination(item.request.audio()));
+            let id = self
+                .stage(item, dest, &mut tasks, settings.metadata)
+                .map_err(|e| format!("Item {} · {e}", i + 1))?;
+            ids.push(id);
+            Ok::<(), String>(())
+        });
+        if let Some(&first) = ids.first() {
+            for t in &mut tasks[before..] {
+                if scheduled_at.is_some() {
+                    t.media.state = Status::Scheduled;
+                    t.media.scheduled_at = scheduled_at;
+                }
+                t.media.batch_id = first;
+                t.media.organization = settings.organization;
+                t.media.pattern.clone_from(&settings.pattern);
+            }
+        }
+        if let Err(e) = result.and_then(|_| self.save(&tasks)) {
+            for task in tasks.drain(before..) {
+                let _ = fs::remove_dir(task.work);
+            }
+            return Err(e);
+        }
+        self.preparing
+            .lock()
+            .unwrap()
+            .apply_interests(&mut tasks[before..]);
+        self.disarm();
+        self.tasks.lock().unwrap().extend(tasks.drain(before..));
+        drop(_writer);
+        self.pump();
+        Ok(ids)
+    }
+    fn stage(
+        &self,
+        item: BatchItem,
+        folder: PathBuf,
+        tasks: &mut Vec<Task>,
+        metadata: bool,
+    ) -> Result<u64, String> {
+        let request = item.request.validate()?;
+        if request.url.contains("/playlist?") {
+            return Err("Analise a playlist e selecione os vídeos antes de iniciar.".into());
+        }
+        if let Some(clip) = request.clip {
+            if self
+                .preview
+                .metadata(&request.url)
+                .and_then(|m| m.seconds)
+                .is_some_and(|d| clip.end as f64 > d + 0.5)
+            {
+                return Err("Intervalo de recorte fora da duração da mídia.".into());
+            }
+        }
+        if let Some(selection) = &request.selection {
+            let meta = self
+                .preview
+                .metadata(&request.url)
+                .ok_or("Análise expirada. Atualize a prévia e confira as faixas.")?;
+            crate::tracks::Track::check(
+                &meta.tracks,
+                selection,
+                &request.format,
+                request.height(),
+            )?;
+        }
         for exe in ["yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe"] {
             if !self.tools.join(exe).is_file() {
                 return Err(format!("{exe} ausente. Reinstale o aplicativo."));
             }
         }
-        fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
+
+        fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let work = self.folder.join(format!(".yt-media-{stamp}-{id}"));
-        let mut tasks = self.tasks.lock().unwrap();
-        if tasks
-            .iter()
-            .any(|t| !t.removed && t.media.request == request && t.media.state != Status::Done)
-        {
-            return Err(
-                "Este download já está na lista. Retome ou remova o item existente.".into(),
-            );
-        }
-        if tasks.len() >= 300 {
-            return Err("Remova itens da lista antes de adicionar outros.".into());
-        }
-        fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar em Downloads: {e}"))?;
-        tasks.push(Task {
-            media: Media::new(id, request),
-            work,
-            running: None,
-            removed: false,
+        let work = folder.join(format!(".yt-media-{stamp}-{id}"));
+        fs::create_dir(&work).map_err(|e| format!("Não foi possível gravar na pasta: {e}"))?;
+        let mut media = Media::new(id, request);
+        media.destination = folder;
+        media.position = item.position;
+        media.album = item.album.filter(|a| {
+            a.total >= item.position
+                && a.total <= 10000
+                && a.name.len() <= 1024
+                && a.artist.len() <= 1024
         });
-        drop(tasks);
-        self.pump();
-        Ok(id)
-    }
-    #[cfg(windows)]
-    pub fn shutdown(&self) {
-        // Stop queued jobs first, then let running workers reap their process trees.
-        {
-            let mut tasks = self.tasks.lock().unwrap();
-            for task in tasks.iter_mut() {
-                task.removed = true;
-                if let Some(c) = &task.running {
-                    c.store(true, Ordering::Release)
-                } else if task.media.state != Status::Done {
-                    let _ = fs::remove_dir_all(&task.work);
-                }
+        media.playlist = item.playlist.chars().take(300).collect();
+        media.metadata = metadata && media.request.format != "Original";
+        if !item.title.is_empty() {
+            media.title = item.title.chars().take(300).collect();
+            if let Some((_, id)) = media.request.url.split_once("?v=") {
+                media.thumbnail = Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"));
             }
         }
-        for _ in 0..40 {
+        if let Some(meta) = self.preview.metadata(&media.request.url) {
+            media.title = meta.title;
+            media.thumbnail = meta.thumbnail;
+            media.duration = Some(meta.duration);
+            if !meta.channel.is_empty() {
+                media.channel = meta.channel
+            }
+        }
+        tasks.push(Task {
+            media,
+            work,
+            running: None,
+            worker: None,
+            removed: false,
+            held: false,
+            attempts: 0,
+            interest: None,
+            promoted: None,
+        });
+        Ok(id)
+    }
+    pub fn shutdown(&self) {
+        if self.stopping.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.disarm();
+        self.preview.stop();
+        self.preparing.lock().unwrap().stop();
+        let _ = self.control_inner(None, Action::Pause, true);
+        for _ in 0..80 {
             if !self
                 .tasks
                 .lock()
@@ -117,15 +378,103 @@ impl Queue {
             }
             thread::sleep(Duration::from_millis(50));
         }
+        let mut tasks = self.tasks.lock().unwrap();
+        for t in tasks
+            .iter()
+            .filter(|t| t.media.request.private && t.running.is_none())
+        {
+            let _ = fs::remove_dir_all(&t.work);
+        }
+        tasks.retain(|t| !t.media.request.private);
     }
     pub fn control(&self, id: Option<u64>, action: Action) -> Result<(), String> {
-        if id.is_none() && matches!(action, Action::Remove) {
+        self.control_inner(id, action, false)
+    }
+    fn control_inner(&self, id: Option<u64>, action: Action, closing: bool) -> Result<(), String> {
+        if matches!(action, Action::Clear) {
+            if id.is_some() {
+                return Err("Ação inválida.".into());
+            }
+            let _writer = self.disk.lock().unwrap();
+            if self.stopping.load(Ordering::Acquire) {
+                return Err("Aplicativo encerrando.".into());
+            }
+            let mut snapshot = self.tasks.lock().unwrap().clone();
+            let mut cleared = Vec::new();
+            snapshot.retain(|t| {
+                if t.media.state == Status::Done && t.running.is_none() && !t.removed {
+                    cleared.push(t.media.id);
+                    return false;
+                }
+                true
+            });
+            self.save(&snapshot)?;
+            self.tasks
+                .lock()
+                .unwrap()
+                .retain(|t| !cleared.contains(&t.media.id));
+            return Ok(());
+        }
+        if id.is_none() && matches!(action, Action::Remove | Action::Prioritize) {
             return Err("Selecione um item.".into());
+        }
+        if matches!(action, Action::Prioritize) {
+            let mut tasks = self.tasks.lock().unwrap();
+            if self.stopping.load(Ordering::Acquire) {
+                return Err("Aplicativo encerrando.".into());
+            }
+            let chosen = tasks
+                .iter()
+                .find(|t| !t.removed && Some(t.media.id) == id && t.media.state == Status::Active)
+                .ok_or("Priorize um download ativo ou na fila.")?;
+            let enable = !chosen.media.priority;
+            for t in tasks.iter_mut() {
+                t.media.priority = enable && Some(t.media.id) == id;
+                if t.running.is_none() {
+                    t.promoted = (t.media.priority && !t.media.request.private).then(Instant::now);
+                    if t.media.priority && !t.media.request.private {
+                        t.media.timing = None;
+                        t.media.first_progress_ms = None;
+                        t.media.cache_hit = false;
+                    }
+                }
+            }
+            drop(tasks);
+            self.pump();
+            self.schedule_save();
+            return Ok(());
+        }
+        let writer = self.disk.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) && !closing {
+            return Err("Aplicativo encerrando.".into());
+        }
+        if matches!(action, Action::Resume) {
+            let targets: Vec<_> = self
+                .tasks
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|t| {
+                    !t.removed
+                        && id.is_none_or(|n| n == t.media.id)
+                        && (t.media.state == Status::Paused
+                            || (id.is_some() && t.media.state == Status::Error))
+                })
+                .map(|t| (t.media.destination.clone(), t.work.clone()))
+                .collect();
+            for (dest, work) in targets {
+                if !dest.is_dir() {
+                    return Err("Pasta de destino indisponível.".into());
+                }
+                fs::create_dir_all(work).map_err(|e| e.to_string())?;
+            }
         }
         let mut tasks = self.tasks.lock().unwrap();
         if id.is_some_and(|n| !tasks.iter().any(|t| !t.removed && t.media.id == n)) {
             return Err("Item não encontrado.".into());
         }
+        self.disarm();
+        let mut cleanup = Vec::new();
         for task in tasks
             .iter_mut()
             .filter(|t| !t.removed && id.is_none_or(|id| id == t.media.id))
@@ -133,12 +482,16 @@ impl Queue {
             let m = &mut task.media;
             match action {
                 Action::Pause if m.state == Status::Active => {
+                    task.promoted = None;
                     m.state = Status::Paused;
+                    m.priority = false;
                     m.speed = 0.;
                 }
                 Action::Resume
                     if m.state == Status::Paused || (id.is_some() && m.state == Status::Error) =>
                 {
+                    task.attempts = 0;
+                    task.promoted = None;
                     m.state = Status::Active;
                     m.phase = "Na fila".into();
                     m.error = None;
@@ -148,29 +501,128 @@ impl Queue {
                 _ => continue,
             }
             if let Some(cancel) = &task.running {
-                cancel.store(true, Ordering::Release)
+                cancel.store(true, Ordering::Release);
+                if let Some(w) = &task.worker {
+                    w.unpark()
+                }
             } else if task.removed && task.media.state != Status::Done {
-                let _ = fs::remove_dir_all(&task.work);
+                cleanup.push(task.work.clone());
             }
         }
         tasks.retain(|t| !t.removed || t.running.is_some());
+        let snapshot = tasks.clone();
         drop(tasks);
+        let saved = self.save(&snapshot);
+        drop(writer);
         self.pump();
-        Ok(())
+        for path in cleanup {
+            let _ = fs::remove_dir_all(path);
+        }
+        saved
     }
     // A paused process keeps its slot until it exits. Never start two writers for one task.
     fn pump(&self) {
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
+        let settings = self.settings.lock().unwrap().clone();
         let mut tasks = self.tasks.lock().unwrap();
-        let slots = 2usize.saturating_sub(tasks.iter().filter(|t| t.running.is_some()).count());
-        for task in tasks
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
+        let running = tasks.iter().filter(|t| t.running.is_some()).count();
+        let free = settings.parallel.saturating_sub(running);
+        self.prepare(&mut tasks, settings.parallel, free);
+        for t in tasks
+            .iter_mut()
+            .filter(|t| t.promoted.is_some() && t.media.priority)
+        {
+            let timing = t.media.timing.get_or_insert_default();
+            timing.parallel = settings.parallel;
+            timing.bytes_per_second = settings.bandwidth;
+            if !t.held && timing.ready_ms.is_none() {
+                timing.ready_ms = t.promoted.map(|t| t.elapsed().as_millis() as u64);
+            }
+        }
+        let priority = tasks
+            .iter()
+            .find(|t| !t.removed && t.media.priority && t.media.state == Status::Active)
+            .map(|t| t.media.id);
+        self.governor.configure(settings.bandwidth, priority);
+        let needs_slot = tasks
+            .iter()
+            .any(|t| Some(t.media.id) == priority && t.running.is_none() && !t.held);
+        let mut excess = (running + usize::from(needs_slot)).saturating_sub(settings.parallel);
+        // An exiting writer still owns its slot. Do not interrupt a final remux.
+        excess = excess.saturating_sub(
+            tasks
+                .iter()
+                .filter(|t| {
+                    t.running
+                        .as_ref()
+                        .is_some_and(|flag| flag.load(Ordering::Acquire))
+                })
+                .count(),
+        );
+        let mut victims: Vec<_> = tasks
+            .iter_mut()
+            .filter(|t| {
+                t.running
+                    .as_ref()
+                    .is_some_and(|f| !f.load(Ordering::Acquire))
+                    && !t.media.priority
+                    && t.media.phase != "Processando"
+                    && t.media.state == Status::Active
+                    && t.media.completed == 0
+            })
+            .collect();
+        victims.sort_by(|a, b| a.media.percent.total_cmp(&b.media.percent));
+        for t in victims.into_iter().take(excess) {
+            t.running.as_ref().unwrap().store(true, Ordering::Release);
+            if let Some(w) = &t.worker {
+                w.unpark()
+            }
+            t.media.phase = "Na fila".into();
+            t.media.speed = 0.;
+            t.media.eta = None;
+        }
+        let mut waiting: Vec<_> = tasks
             .iter_mut()
             .filter(|t| !t.removed && t.running.is_none() && t.media.state == Status::Active)
-            .take(slots)
-        {
+            .collect();
+        waiting.sort_by_key(|t| !t.media.priority);
+        for task in waiting.into_iter().take(free).filter(|t| !t.held) {
             let queue = self.clone();
             let cancel = Arc::new(AtomicBool::new(false));
             task.running = Some(cancel.clone());
-            task.media.phase = "Analisando link".into();
+            let info = self.cached_source(&task.media);
+            let reserved = Instant::now();
+            let promoted = task.promoted.take();
+            task.media.phase = if info.is_some() {
+                "Iniciando yt-dlp"
+            } else {
+                "Analisando link"
+            }
+            .into();
+            task.media.timing = (!task.media.request.private).then(|| crate::media::Timing {
+                ready_ms: task
+                    .media
+                    .timing
+                    .as_ref()
+                    .and_then(|t| t.ready_ms)
+                    .filter(|_| promoted.is_some()),
+                slot_ms: promoted.map(|t| reserved.duration_since(t).as_millis() as u64),
+                metadata_enabled: task.media.metadata,
+                lookup: info.as_ref().map(|s| s.lookup),
+                before_priority: promoted.zip(info.as_ref()).map(|(at, s)| s.produced <= at),
+                lookup_ms: info.as_ref().map(|s| s.lookup_ms),
+                cache_age_ms: info.as_ref().map(|s| s.age_ms),
+                parallel: settings.parallel,
+                bytes_per_second: settings.bandwidth,
+                ..Default::default()
+            });
+            task.media.first_progress_ms = None;
+            task.media.cache_hit = !task.media.request.private && info.is_some();
             task.media.eta = None;
             task.media.received = 0.;
             task.media.mb = 0.;
@@ -179,13 +631,65 @@ impl Queue {
             task.media.file = None;
             let m = task.media.clone();
             let work = task.work.clone();
-            thread::spawn(move || {
-                let result = queue.run(&m, &work, &cancel);
+            let worker = thread::spawn(move || {
+                let started = reserved;
+                if let Some(timing) = queue
+                    .tasks
+                    .lock()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|t| t.media.id == m.id)
+                    .and_then(|t| t.media.timing.as_mut())
+                {
+                    timing.dispatch_ms = Some(reserved.elapsed().as_millis() as u64);
+                }
+                let mut result = queue.run(&m, &work, &cancel, info, started, promoted);
+                if result.as_ref().is_err_and(|e| {
+                    [
+                        "HTTP Error 403",
+                        "HTTP Error 410",
+                        "Requested format is not available",
+                    ]
+                    .iter()
+                    .any(|msg| e.contains(msg))
+                }) && !cancel.load(Ordering::Acquire)
+                {
+                    let retry = {
+                        let mut tasks = queue.tasks.lock().unwrap();
+                        tasks
+                            .iter_mut()
+                            .find(|t| t.media.id == m.id)
+                            .is_some_and(|t| {
+                                if !t.media.cache_hit
+                                    || t.media.received > 0.
+                                    || t.media.completed > 0
+                                {
+                                    return false;
+                                }
+                                t.media.phase = "Renovando análise".into();
+                                if let Some(timing) = &mut t.media.timing {
+                                    timing.retry = true;
+                                    timing.metadata_ms = None;
+                                    timing.transport = None;
+                                }
+                                true
+                            })
+                    };
+                    if retry {
+                        queue.preview.invalidate(&m.request.url);
+                        queue.prepared.invalidate(&m.request.url);
+                        result = queue.run(&m, &work, &cancel, None, started, promoted);
+                    }
+                }
+                let mut cleanup = false;
                 let mut tasks = queue.tasks.lock().unwrap();
                 if let Some(t) = tasks.iter_mut().find(|t| t.media.id == m.id) {
                     t.running = None;
+                    t.worker = None;
                     t.media.speed = 0.;
                     if !cancel.load(Ordering::Acquire) {
+                        t.media.priority = false;
+                        t.media.finished_at = statistics::now();
                         match result {
                             Ok(()) if t.media.completed > 0 => {
                                 t.media.state = Status::Done;
@@ -194,24 +698,51 @@ impl Queue {
                             }
                             other => {
                                 t.media.state = Status::Error;
-                                t.media.error = Some(
-                                    other.err().unwrap_or("Nenhum arquivo foi gerado.".into()),
-                                );
+                                t.media.error = Some(crate::media::diagnostic(
+                                    &other.err().unwrap_or("Nenhum arquivo foi gerado.".into()),
+                                ));
                             }
                         }
                     }
                     if t.removed || t.media.state == Status::Done {
-                        let _ = fs::remove_dir_all(&work);
+                        cleanup = true;
                     }
                 }
                 tasks.retain(|t| !t.removed || t.running.is_some());
                 drop(tasks);
                 queue.pump();
+                if cleanup {
+                    let _ = fs::remove_dir_all(&work);
+                }
+                queue.persist_latest();
             });
+            task.worker = Some(worker.thread().clone());
         }
     }
-    fn run(&self, m: &Media, work: &std::path::Path, cancel: &AtomicBool) -> Result<(), String> {
-        let mut cmd = m.request.command(&self.tools, &self.folder, work);
+    fn run(
+        &self,
+        m: &Media,
+        work: &std::path::Path,
+        cancel: &AtomicBool,
+        info: Option<crate::preview::Source>,
+        started: Instant,
+        promoted: Option<Instant>,
+    ) -> Result<(), String> {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Cancelado.".into());
+        }
+        let relay = self
+            .governor
+            .listen(m.id, !m.request.private)
+            .map_err(|e| format!("Falha no controle de banda: {e}"))?;
+        let mut cmd = m.request.command(
+            &self.tools,
+            &m.destination,
+            work,
+            info.is_some(),
+            m.metadata,
+            &relay.url,
+        );
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -219,7 +750,11 @@ impl Queue {
             cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
         }
         let mut child = cmd
-            .stdin(Stdio::null())
+            .stdin(if info.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -230,10 +765,38 @@ impl Queue {
             let _ = child.wait();
             format!("Falha ao controlar o processo: {e}")
         })?);
+        let spawn_ms = started.elapsed().as_millis() as u64;
+        if let Some(timing) = self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|t| t.media.id == m.id)
+            .and_then(|t| t.media.timing.as_mut())
+        {
+            timing.spawn_ms = Some(spawn_ms);
+        }
+        let raw = info
+            .as_ref()
+            .and_then(|s| m.request.captions.as_ref().map(|_| s.raw.clone()));
+        if let Some(data) = info {
+            use std::io::Write;
+            let mut stdin = child.stdin.take().unwrap();
+            thread::spawn(move || {
+                let _ = stdin.write_all(&data.raw);
+            });
+        }
         let stderr = child.stderr.take().unwrap();
+        let retries = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let retry_counter = retries.clone();
         let errors = thread::spawn(move || {
             let mut last = String::new();
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if line.contains("The info failed to download:") && line.contains("trying with URL")
+                {
+                    retry_counter.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
                 if line.contains("ERROR:") || last.is_empty() {
                     last = line.chars().take(700).collect()
                 }
@@ -243,8 +806,30 @@ impl Queue {
         let stdout = child.stdout.take().unwrap();
         let tasks = self.tasks.clone();
         let id = m.id;
+        let trace = relay.trace.clone();
+
         let output = thread::spawn(move || {
+            let mut completed = None;
+
+            let mut tags = serde_json::Value::Null;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let line = match line.strip_prefix("YTM|") {
+                    Some(event) => event,
+                    None if line.starts_with("[download] Sleeping ") => line.as_str(),
+                    _ => continue,
+                };
+                let received = Instant::now();
+                if let Some(json) = line.strip_prefix('M') {
+                    trace.formats(received);
+                    if let Ok(data) = serde_json::from_str(json) {
+                        tags = data;
+                    }
+                }
+                // The destination may be a slow disk. Stat the file before locking the queue.
+                if line.starts_with('F') {
+                    completed = Media::completed_file(line);
+                    continue;
+                }
                 if let Some(t) = tasks.lock().unwrap().iter_mut().find(|t| t.media.id == id) {
                     if t.media.state == Status::Active
                         && !t.removed
@@ -252,10 +837,28 @@ impl Queue {
                             .as_ref()
                             .is_some_and(|flag| !flag.load(Ordering::Acquire))
                     {
-                        t.media.update(&line)
+                        t.media.update(line);
+                        if let Some(timing) = &mut t.media.timing {
+                            if line.starts_with('M') && timing.metadata_ms.is_none() {
+                                timing.metadata_ms =
+                                    Some(received.duration_since(started).as_millis() as u64);
+                            }
+                            if line.starts_with('D')
+                                && t.media.received > 0.
+                                && t.media.first_progress_ms.is_none()
+                            {
+                                t.media.first_progress_ms =
+                                    Some(received.duration_since(started).as_millis() as u64);
+                                timing.priority_progress_ms =
+                                    promoted.map(|t| received.duration_since(t).as_millis() as u64);
+                                timing.transport = trace.snapshot();
+                                timing.internal_retries = retries.load(Ordering::Relaxed);
+                            }
+                        }
                     }
                 }
             }
+            (completed, tags)
         });
         let result = loop {
             if cancel.load(Ordering::Acquire) {
@@ -266,7 +869,7 @@ impl Queue {
             }
             match child.try_wait() {
                 Ok(Some(status)) => break Ok(status),
-                Ok(None) => thread::sleep(Duration::from_millis(120)),
+                Ok(None) => thread::park_timeout(Duration::from_millis(120)),
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -277,10 +880,147 @@ impl Queue {
         // A descendant holding a pipe must not keep the worker blocked.
         #[cfg(windows)]
         drop(job);
-        let _ = output.join();
+        let (completed, tags) = output.join().map_err(|_| "Falha ao ler a saída.")?;
         let err = errors.join().unwrap_or_default();
         let status = result.map_err(|e| e.to_string())?;
         if status.success() {
+            if let Some((path, bytes)) = completed {
+                if cancel.load(Ordering::Acquire) {
+                    return Err("Cancelado.".into());
+                }
+                let captions = if let Some(choice) = &m.request.captions {
+                    if let Some(t) = self
+                        .tasks
+                        .lock()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|t| t.media.id == id)
+                    {
+                        t.media.phase = "Salvando legendas".into();
+                    }
+                    choice.fetch(&self.tools, work, m, raw, &relay.url, cancel)
+                } else {
+                    vec![]
+                };
+                if cancel.load(Ordering::Acquire) {
+                    return Err("Cancelado.".into());
+                }
+                let mut tags = tags;
+                let mut stem = music::name(m, &mut tags);
+                let group = library::group_name(m.organization, &m.playlist, &tags);
+                if m.metadata && m.album.is_some() && m.request.audio() {
+                    music::share_artwork(&self.artwork, m, &work.join("cover.jpg"));
+                }
+                let original = std::path::Path::new(&path);
+                if original.parent() != Some(work)
+                    || !original
+                        .symlink_metadata()
+                        .is_ok_and(|v| v.is_file() && !library::linked(&v))
+                {
+                    return Err("Saída inesperada do yt-dlp.".into());
+                }
+                let cut;
+                let mut window = None;
+                let original = if let Some(clip) = m.request.clip {
+                    if let Some(t) = self
+                        .tasks
+                        .lock()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|t| t.media.id == id)
+                    {
+                        t.media.phase = "Recortando mídia".into();
+                        t.media.speed = 0.;
+                        t.media.eta = None;
+                    }
+                    if let Some(name) = stem.as_mut() {
+                        name.push_str(&clip.suffix())
+                    } else {
+                        stem = Some(original.file_stem().unwrap().to_string_lossy().into_owned())
+                    }
+                    cut = clip.render(&self.tools, &m.request, original, cancel)?;
+                    window = cut.window;
+                    cut.file.as_path()
+                } else {
+                    original
+                };
+                let mut warning = String::new();
+                let output =
+                    music::finish(&self.tools, m, original, &tags, cancel).unwrap_or_else(|_| {
+                        warning =
+                            "Otimização ou metadados incompatíveis. Arquivo preservado.".into();
+                        original.to_owned()
+                    });
+                if cancel.load(Ordering::Acquire) {
+                    return Err("Cancelado.".into());
+                }
+                let bytes = output.metadata().map(|m| m.len()).unwrap_or(bytes);
+                let target = library::publish(
+                    &m.destination,
+                    work,
+                    &output,
+                    group.as_deref(),
+                    stem.as_deref(),
+                )
+                .map_err(|e| format!("Não foi possível salvar a mídia. {e}"))?;
+                if m.request.audio() && !m.request.private {
+                    self.remember_audio(&m.request, &target);
+                }
+                let mut missing = Vec::new();
+                let mut files = Vec::new();
+                let mut empty = Vec::new();
+                for (lang, file) in captions {
+                    let file = if m.request.clip.is_some() {
+                        match window.ok_or(()).and_then(|w| w.trim_file(&file)) {
+                            Ok(Some(file)) => file,
+                            Ok(None) => {
+                                empty.push(lang);
+                                continue;
+                            }
+                            Err(()) => {
+                                missing.push(lang);
+                                continue;
+                            }
+                        }
+                    } else {
+                        file
+                    };
+                    let name = format!("{}.{lang}", target.file_stem().unwrap().to_string_lossy());
+                    match library::publish(
+                        &m.destination,
+                        work,
+                        &file,
+                        group.as_deref(),
+                        Some(&name),
+                    ) {
+                        Ok(p) => files.push(p.to_string_lossy().into_owned()),
+                        Err(_) => missing.push(lang),
+                    }
+                }
+                if let Some(t) = self
+                    .tasks
+                    .lock()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|t| t.media.id == id)
+                {
+                    t.media.files.extend(files);
+                    t.media.audio_warning = warning;
+                    let mut notes = Vec::new();
+                    if !missing.is_empty() {
+                        notes.push(format!(
+                            "Legendas indisponíveis ou com erro · {}",
+                            missing.join(", ")
+                        ));
+                    }
+                    if !empty.is_empty() {
+                        notes.push(format!("Sem falas no trecho · {}", empty.join(", ")));
+                    }
+                    t.media.caption_warning = notes.join(" · ");
+                    t.media
+                        .finish_file(target.to_string_lossy().into_owned(), bytes);
+                }
+            }
             Ok(())
         } else if err.is_empty() {
             Err(format!("yt-dlp terminou com {status}"))
@@ -292,3 +1032,47 @@ impl Queue {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(any(windows, test))]
+pub static ANALYSIS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+#[cfg(any(windows, test))]
+impl Queue {
+    // Serialize activation with queue writes and worker reservation. Never perform
+    // network I/O or wait for a process while holding the queue's task lock.
+    pub fn when_idle<T>(
+        &self,
+        installing: bool,
+        work: impl FnOnce() -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        let _writer = self.disk.lock().unwrap();
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("O aplicativo está fechando.".into());
+        }
+        let tasks = self.tasks.lock().unwrap();
+        if tasks
+            .iter()
+            .any(|t| t.running.is_some() || t.media.state == Status::Active)
+            || !self.preparing.lock().unwrap().idle()
+        {
+            return Ok(None);
+        }
+        let Ok(_access) = ANALYSIS.try_write() else {
+            return Ok(None);
+        };
+        if installing {
+            if tasks.iter().any(|t| t.media.request.private && !t.removed) {
+                return Err("Remova os itens incógnitos antes de reiniciar o aplicativo.".into());
+            }
+            let snapshot = tasks.clone();
+            drop(tasks);
+            self.save(&snapshot)?;
+            self.disarm();
+            return work().map(Some);
+        }
+        let result = work()?;
+        self.preview.clear();
+        self.prepared.clear();
+        Ok(Some(result))
+    }
+}
