@@ -86,3 +86,11 @@ test("um aviso por lote, sem repetir o histórico ou expor incógnitos", () => {
     "Download concluído.",
   ]);
 });
+
+test("copied diagnostics use the running package version, including future builds", () => {
+  for (const version of ["1.0.0", "7.4.2-rc.1"]) {
+    assert.ok(diagnostics(m, version).startsWith("YT-Media-Downloader v" + version + " ·"));
+    assert.equal(diagnostics({ ...m, private: true }, version), "");
+  }
+  assert.match(diagnostics(m), /versão indisponível/);
+});

@@ -41,6 +41,9 @@ for ($i=0; $i -lt 15; $i++) {
     try { [IO.Directory]::Move($dest,$moved); break } catch { if ($i -eq 14) {throw} }
 }
 Test-PortableWindow $moved
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    & "$PSScriptRoot/test-version-ui.ps1" -Executable "$moved/yt-media-downloader.exe" -Version $version -Edition portable
+}
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
 "Portable archive and relocation OK $hash"

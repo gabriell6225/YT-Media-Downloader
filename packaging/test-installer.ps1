@@ -64,6 +64,9 @@ try {
     }
 }
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    & "$PSScriptRoot/test-version-ui.ps1" -Executable $exe -Version $version -Edition installed
+}
 $name = "YT-Media-Downloader-$version-candidate-windows-x64-setup.exe"
 Copy-Item $setup[0].FullName "artifacts/$name"
 $hash = (Get-FileHash "artifacts/$name" -Algorithm SHA256).Hash.ToLowerInvariant()

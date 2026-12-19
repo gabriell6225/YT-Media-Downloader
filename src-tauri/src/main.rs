@@ -29,6 +29,10 @@ mod ipc {
     use crate::updates;
     use tauri::{Manager, State};
     use tauri_plugin_opener::OpenerExt;
+    #[tauri::command]
+    async fn retry_private_cleanup(queue: State<'_, Queue>) -> Result<bool, String> {
+        blocking(queue, |q| Ok(q.retry_private_cleanup())).await
+    }
     async fn blocking<T: Send + 'static>(
         queue: State<'_, Queue>,
         work: impl FnOnce(Queue) -> Result<T, String> + Send + 'static,
@@ -276,6 +280,7 @@ mod ipc {
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
+                retry_private_cleanup,
                 updates::installed,
                 updates::check_extractor,
                 updates::apply_extractor,

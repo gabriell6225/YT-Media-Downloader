@@ -1,4 +1,4 @@
-import { setupUpdates } from "./updates";
+import { setupUpdates, installedAppVersion } from "./updates";
 import { clock, setupClip } from "./clip";
 import { scheduleField } from "./schedule";
 import "@fontsource-variable/inter";
@@ -6,7 +6,7 @@ import "./style.css";
 import { failure } from "./errors";
 import { watch } from "./clipboard";
 import { languages, showCaptions, captions, type Language } from "./captions";
-import { readText } from "@tauri-apps/plugin-clipboard-manager";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { diagnostics } from "./diagnostics";
 import { queueView } from "./windowed";
 import "./dialogs.css";
@@ -151,6 +151,18 @@ function watchLinks() {
 const ready = initPreferences(notify);
 void ready.then(() => setupUpdates(preferences.autoUpdates, notify));
 void ready.then(watchLinks);
+if (isTauri()) {
+  let checkingCleanup = false;
+  const checkCleanup = async () => {
+    if (checkingCleanup) return;
+    checkingCleanup = true;
+    try { $("#privateCleanupNote").hidden = !(await invoke<boolean>("retry_private_cleanup")); }
+    catch { /* A closing window may no longer have IPC. */ }
+    finally { checkingCleanup = false; }
+  };
+  void checkCleanup();
+  window.setInterval(checkCleanup, 5000);
+}
 document.addEventListener("preferencesChanged", () => {
   watchLinks();
   render();
@@ -500,14 +512,15 @@ copyTiming.onclick = async () => {
   const text = $("#measurements").textContent;
   if (!text) return;
   try {
-    await navigator.clipboard.writeText(text);
+    if (isTauri()) await writeText(text);
+    else await navigator.clipboard.writeText(text);
     copyTiming.textContent = "Diagnóstico copiado";
   } catch {
     copyTiming.textContent = "Selecione as medições acima e use Ctrl+C";
   }
 };
 function showDetails(m: Media) {
-  const report = diagnostics(m);
+  const report = diagnostics(m, installedAppVersion);
   $("#performance").hidden = !report;
   if ($("#measurements").textContent !== report)
     $("#measurements").textContent = report;

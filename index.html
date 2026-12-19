@@ -46,6 +46,7 @@
     <main>
       <div class="container">
         <h1>Downloads</h1>
+        <p id="privateCleanupNote" role="status" hidden>Há temporários privados aguardando liberação. A limpeza será tentada novamente.</p>
         <div id="privateNote" hidden>
           <strong>Modo incógnito</strong>
           Novos downloads ficam fora do histórico salvo. Ao fechar, arquivos
@@ -711,7 +712,7 @@
             <h2>Sobre</h2>
             <p>YT-Media-Downloader para Windows x64</p>
             <div class="card">
-              <h4>Versão 0.9.10 · Candidata</h4>
+              <h4 id="aboutVersion">Versão indisponível</h4>
               <p>
                 Interface em Tauri 2 e processamento em Rust com yt-dlp, Deno,
                 FFmpeg e FFprobe.
