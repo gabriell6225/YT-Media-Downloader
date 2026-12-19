@@ -6,7 +6,7 @@ import "./style.css";
 import { failure } from "./errors";
 import { watch } from "./clipboard";
 import { languages, showCaptions, captions, type Language } from "./captions";
-import { readText } from "@tauri-apps/plugin-clipboard-manager";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { diagnostics } from "./diagnostics";
 import { queueView } from "./windowed";
 import "./dialogs.css";
@@ -512,7 +512,8 @@ copyTiming.onclick = async () => {
   const text = $("#measurements").textContent;
   if (!text) return;
   try {
-    await navigator.clipboard.writeText(text);
+    if (isTauri()) await writeText(text);
+    else await navigator.clipboard.writeText(text);
     copyTiming.textContent = "Diagnóstico copiado";
   } catch {
     copyTiming.textContent = "Selecione as medições acima e use Ctrl+C";
