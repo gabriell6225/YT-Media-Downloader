@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --experimental-strip-types --test tests/batch.mjs tests/diagnostics.mjs tests/features.mjs tests/release.mjs",
+    "test": "node --experimental-strip-types --test tests/batch.mjs tests/diagnostics.mjs tests/features.mjs tests/persistence.mjs tests/release.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri"
