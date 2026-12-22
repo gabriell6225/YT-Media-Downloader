@@ -1,0 +1,134 @@
+name: Linux x64 baseline
+
+on:
+  push:
+    branches: [ci/linux-baseline]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-unknown-linux-gnu
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Verify runner
+        id: host
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          echo "LOGS=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          {
+            echo "$GITHUB_SHA"
+            uname -m
+            cat /etc/os-release
+            test "$RUNNER_ARCH" = X64
+          } 2>&1 | tee "$RUNNER_TEMP/logs/host.log"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: node
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: Install frontend dependencies
+        id: deps
+        run: |
+          node --version | tee "$LOGS/node.log"
+          npm ci --no-audit --no-fund 2>&1 | tee "$LOGS/npm-ci.log"
+
+      # Explicit bash enables pipefail. Independent steps keep their own outcome.
+      - name: Build frontend (typecheck and Vite)
+        id: frontend
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run build 2>&1 | tee "$LOGS/frontend.log"
+
+      - name: Test frontend
+        id: node_tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm test 2>&1 | tee "$LOGS/node-tests.log"
+
+      - name: Install Rust and fetch locked dependencies
+        id: rust
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        working-directory: src-tauri
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal 2>&1 | tee "$LOGS/rustup.log"
+          rustc -vV | tee "$LOGS/rustc.log"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu 2>&1 | tee "$LOGS/fetch.log"
+
+      - name: Build binary without bundling
+        id: binary
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        working-directory: src-tauri
+        run: cargo build --release --locked --offline 2>&1 | tee "$LOGS/build.log"
+
+      - name: Compile Rust tests
+        id: harness
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        working-directory: src-tauri
+        run: cargo test --release --locked --offline --no-run 2>&1 | tee "$LOGS/compile-tests.log"
+
+      - name: Prepare disposable profile
+        id: profile
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
+        run: |
+          profile=$(mktemp -d "$RUNNER_TEMP/profile.XXXXXXXX")
+          mkdir -p "$profile"/{config,data,cache,state,tmp}
+          echo "PROFILE=$profile" >> "$GITHUB_ENV"
+
+      - name: Run Rust tests (default suite)
+        id: rust_tests
+        if: ${{ !cancelled() && steps.profile.outcome == 'success' }}
+        working-directory: src-tauri
+        run: |
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          export HOME="$PROFILE" TMPDIR="$PROFILE/tmp" YTM_SIMULATE_SHUTDOWN=1
+          export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
+          export XDG_CACHE_HOME="$HOME/cache" XDG_STATE_HOME="$HOME/state"
+          cargo test --release --locked --offline -- --test-threads=1 2>&1 | tee "$LOGS/rust-tests.log"
+
+      - name: Summarize diagnostic
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          cat <<EOF | tee "$RUNNER_TEMP/logs/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          ## Linux x64 · $GITHUB_SHA
+          Diagnóstico de compilação e testes padrão. A abertura do app e a pré-análise de links continuam sem validação no Linux.
+
+          | Categoria | Etapa | Resultado |
+          | --- | --- | --- |
+          | Infra | Runner | ${{ steps.host.outcome }} |
+          | Infra | Checkout | ${{ steps.checkout.outcome }} |
+          | Infra | Node | ${{ steps.node.outcome }} |
+          | Infra | npm ci | ${{ steps.deps.outcome }} |
+          | Build | Frontend | ${{ steps.frontend.outcome }} |
+          | Testes | Node | ${{ steps.node_tests.outcome }} |
+          | Infra | Rust e dependências | ${{ steps.rust.outcome }} |
+          | Build | Cargo Release | ${{ steps.binary.outcome }} |
+          | Build | Compilação dos testes Rust | ${{ steps.harness.outcome }} |
+          | Infra | Perfil temporário | ${{ steps.profile.outcome }} |
+          | Testes | Rust | ${{ steps.rust_tests.outcome }} |
+
+          **skipped** indica etapa não executada. Consulte também os logs das actions no job.
+          EOF
+
+      - name: Upload diagnostic logs only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-baseline-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/logs/
+          if-no-files-found: error
+          retention-days: 7
