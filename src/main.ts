@@ -322,8 +322,7 @@ import { sendAlerts } from "./notifications";
 import { enqueue } from "./conflicts";
 const track = alertTracker();
 let revision = 0;
-async function refresh() {
-  const version = ++revision;
+async function refresh(version: number) {
   const next = await invoke<Media[]>("list_downloads");
   if (version !== revision) return;
   const messages = track(next);
@@ -338,14 +337,23 @@ async function refresh() {
   render();
 }
 let pending: number | undefined;
-async function sync() {
+async function sync({ reportError = true, retryDelay = 500 } = {}) {
+  const version = ++revision;
   window.clearTimeout(pending);
   try {
-    await refresh();
+    await refresh(version);
   } catch (err) {
-    notify(String(err));
+    if (version !== revision) return;
+    if (reportError) notify(String(err));
+    // Even an idle snapshot can be stale after a control. Retry only the
+    // read, keeping the original error visible until the backend recovers.
+    pending = window.setTimeout(
+      () => sync({ reportError: false, retryDelay: Math.min(retryDelay * 2, 8000) }),
+      retryDelay,
+    );
+    return;
   }
-  window.clearTimeout(pending);
+  if (version !== revision) return;
   if (queue.some((m) => m.state === "active"))
     pending = window.setTimeout(sync, 500);
   else if (queue.some((m) => m.state === "scheduled"))
@@ -355,13 +363,16 @@ async function control(
   action: "pause" | "resume" | "remove" | "prioritize" | "clear",
   id: number | null,
 ) {
+  let failed = false;
   try {
     await invoke("control_download", { id, action });
     if (action === "prioritize" && !selected?.priority) $("main").scrollTop = 0;
-    await sync();
   } catch (e) {
+    failed = true;
     notify(String(e));
   }
+  // A pause can take effect even if saving failed. Keep the original error visible.
+  await sync({ reportError: !failed });
 }
 
 $("nav").onclick = (e) => {

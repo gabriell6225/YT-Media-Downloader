@@ -1,3 +1,5 @@
+mod publication_tests;
+
 use super::*;
 pub(super) fn request() -> Request {
     Request {
@@ -986,6 +988,9 @@ fn late_worker_cannot_overwrite_reopened_queue() {
         work: dir.join(".yt-media-50001"),
         running: None,
         worker: None,
+        publishing: false,
+        cleanup_marker: None,
+        publication: None,
         removed: false,
         held: false,
         attempts: 0,
@@ -1206,6 +1211,9 @@ fn portable_relocation_keeps_partial_and_settings() {
         work,
         running: None,
         worker: None,
+        publishing: false,
+        cleanup_marker: None,
+        publication: None,
         removed: false,
         held: false,
         attempts: 0,
