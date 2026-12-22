@@ -6,6 +6,7 @@ pub use automation::PowerStatus;
 pub use clip::Clip;
 mod prepare;
 mod private_work;
+mod published_work;
 pub use prepare::{Candidate, Interest};
 mod library;
 mod music;
@@ -49,6 +50,13 @@ struct Task {
     running: Option<Arc<AtomicBool>>,
     #[serde(skip)]
     worker: Option<thread::Thread>,
+    // The worker owns finalization until its epilogue, including on I/O error.
+    #[serde(skip)]
+    publishing: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cleanup_marker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publication: Option<published_work::Receipt>,
     #[serde(skip)]
     removed: bool,
     #[serde(skip)]
@@ -59,6 +67,37 @@ struct Task {
     interest: Option<(Interest, Instant)>,
     #[serde(skip)]
     promoted: Option<Instant>,
+}
+
+impl Task {
+    fn finish_interrupted_publication(&mut self, at: u64) {
+        let media = &mut self.media;
+        media.state = Status::Done;
+        media.percent = 100.;
+        media.phase = "Concluído".into();
+        media.finished_at = at;
+        if media.request.captions.is_some() && media.caption_warning.is_empty() {
+            media.caption_warning =
+                "Encerramento durante a finalização. Confira as legendas.".into();
+        }
+    }
+
+    fn cancel_worker(&self) {
+        if let Some(cancel) = &self.running {
+            cancel.store(true, Ordering::Release);
+            if let Some(worker) = &self.worker {
+                worker.unpark();
+            }
+        }
+    }
+
+    fn resume(&mut self) {
+        self.attempts = 0;
+        self.promoted = None;
+        self.media.state = Status::Active;
+        self.media.phase = "Na fila".into();
+        self.media.error = None;
+    }
 }
 
 #[derive(Deserialize)]
@@ -103,12 +142,17 @@ pub struct Queue {
     preparing: Arc<Mutex<prepare::Pool>>,
     #[cfg(test)]
     lookup: Option<prepare::Lookup>,
+    #[cfg(test)]
+    hooks: Arc<test_support::Hooks>,
     tasks: Arc<Mutex<Vec<Task>>>,
     // Serialize durable changes, but never wait for the disk while holding the task lock.
     disk: Arc<Mutex<()>>,
     save_pending: Arc<AtomicBool>,
+    retry_at: Arc<Mutex<Option<Instant>>>,
     power: Arc<Mutex<automation::Power>>,
     stopping: Arc<AtomicBool>,
+    // Updated under disk, after the bounded worker drain.
+    publication_closed: Arc<AtomicBool>,
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -131,11 +175,15 @@ impl Queue {
             preparing: Default::default(),
             #[cfg(test)]
             lookup: None,
+            #[cfg(test)]
+            hooks: Default::default(),
             tasks: Default::default(),
             disk: Default::default(),
             save_pending: Default::default(),
+            retry_at: Default::default(),
             power: Default::default(),
             stopping: Default::default(),
+            publication_closed: Default::default(),
         }
     }
     pub fn retry_private_cleanup(&self) -> bool {
@@ -376,6 +424,9 @@ impl Queue {
             work,
             running: None,
             worker: None,
+            publishing: false,
+            cleanup_marker: None,
+            publication: None,
             removed: false,
             held: false,
             attempts: 0,
@@ -391,8 +442,19 @@ impl Queue {
         self.disarm();
         self.preview.stop();
         self.preparing.lock().unwrap().stop();
-        let _ = self.control_inner(None, Action::Pause, true);
-        for _ in 0..80 {
+        // No new publication can start after stopping. The first save protects
+        // pauses; a worker already past the boundary may still finish captions.
+        let finishing = self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|t| t.publishing && !t.removed && !t.media.request.private);
+        if let Err(e) = self.control_inner(None, Action::Pause, true) {
+            eprintln!("Falha ao salvar a fila no encerramento: {e}");
+        }
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < deadline {
             if !self
                 .tasks
                 .lock()
@@ -402,7 +464,35 @@ impl Queue {
             {
                 break;
             }
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(
+                Duration::from_millis(50).min(deadline.saturating_duration_since(Instant::now())),
+            );
+        }
+        {
+            // A publisher either registered its file under this writer or
+            // must discard its staging file. Never join a slow copy here.
+            let _writer = self.disk.lock().unwrap();
+            self.publication_closed.store(true, Ordering::Release);
+            let mut tasks = self.tasks.lock().unwrap();
+            for task in tasks.iter_mut().filter(|t| t.publishing) {
+                task.cancel_worker();
+                let media = &mut task.media;
+                media.speed = 0.;
+                media.priority = false;
+                if media.completed > 0 {
+                    task.publication = None;
+                    task.finish_interrupted_publication(statistics::now());
+                } else {
+                    media.state = Status::Paused;
+                }
+            }
+            let snapshot = finishing.then(|| tasks.clone());
+            drop(tasks);
+            if let Some(snapshot) = snapshot {
+                if let Err(e) = self.save(&snapshot) {
+                    eprintln!("Falha ao finalizar a fila no encerramento: {e}");
+                }
+            }
         }
         let mut tasks = self.tasks.lock().unwrap();
         for t in tasks
@@ -474,77 +564,105 @@ impl Queue {
         if self.stopping.load(Ordering::Acquire) && !closing {
             return Err("Aplicativo encerrando.".into());
         }
-        if matches!(action, Action::Resume) {
-            let targets: Vec<_> = self
-                .tasks
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|t| {
-                    !t.removed
-                        && id.is_none_or(|n| n == t.media.id)
-                        && (t.media.state == Status::Paused
-                            || (id.is_some() && t.media.state == Status::Error))
-                })
-                .map(|t| (t.media.destination.clone(), t.work.clone()))
-                .collect();
-            for (dest, work) in targets {
-                if !dest.is_dir() {
-                    return Err("Pasta de destino indisponível.".into());
-                }
-                fs::create_dir_all(work).map_err(|e| e.to_string())?;
-            }
-        }
         let mut tasks = self.tasks.lock().unwrap();
         if id.is_some_and(|n| !tasks.iter().any(|t| !t.removed && t.media.id == n)) {
             return Err("Item não encontrado.".into());
         }
         self.disarm();
-        let mut cleanup = Vec::new();
-        for task in tasks
-            .iter_mut()
-            .filter(|t| !t.removed && id.is_none_or(|id| id == t.media.id))
-        {
-            let m = &mut task.media;
-            match action {
-                Action::Pause if m.state == Status::Active => {
-                    task.promoted = None;
-                    m.state = Status::Paused;
-                    m.priority = false;
-                    m.speed = 0.;
-                }
-                Action::Resume
-                    if m.state == Status::Paused || (id.is_some() && m.state == Status::Error) =>
-                {
-                    task.attempts = 0;
-                    task.promoted = None;
-                    m.state = Status::Active;
-                    m.phase = "Na fila".into();
-                    m.error = None;
-                    continue;
-                }
-                Action::Remove => task.removed = true,
-                _ => continue,
+
+        // Pausing must stop the transfer even when queue.json cannot be written.
+        if matches!(action, Action::Pause) {
+            let mut durable = id.is_none();
+            for task in tasks.iter_mut().filter(|t| {
+                !t.removed
+                    && !t.publishing
+                    && id.is_none_or(|n| n == t.media.id)
+                    && t.media.state == Status::Active
+            }) {
+                durable |= !task.media.request.private;
+                task.promoted = None;
+                task.media.state = Status::Paused;
+                task.media.priority = false;
+                task.media.speed = 0.;
+                task.cancel_worker();
             }
-            if let Some(cancel) = &task.running {
-                cancel.store(true, Ordering::Release);
-                if let Some(w) = &task.worker {
-                    w.unpark()
-                }
-            } else if task.removed && m.state != Status::Done {
-                cleanup.push((task.work.clone(), m.request.private));
-            }
+            let snapshot = durable.then(|| tasks.clone());
+            drop(tasks);
+            let saved = snapshot
+                .as_deref()
+                .map_or(Ok(()), |tasks| self.save_live(tasks));
+            drop(writer);
+            self.pump();
+            return saved;
         }
-        tasks.retain(|t| !t.removed || t.running.is_some());
-        let snapshot = tasks.clone();
+
+        // Only the writer lock spans I/O. A snapshot can contain live cancellation
+        // flags, so never signal a worker or publish the snapshot wholesale.
+        let mut snapshot = tasks.clone();
         drop(tasks);
-        let saved = self.save(&snapshot);
+        let mut cleanup = None;
+        match action {
+            Action::Resume => {
+                let mut targets = std::collections::HashSet::new();
+                let mut durable = false;
+                for task in snapshot.iter_mut().filter(|t| {
+                    !t.removed
+                        && id.is_none_or(|n| n == t.media.id)
+                        && (t.media.state == Status::Paused
+                            || (id.is_some() && t.media.state == Status::Error))
+                }) {
+                    if !task.media.destination.is_dir() {
+                        return Err("Pasta de destino indisponível.".into());
+                    }
+                    fs::create_dir_all(&task.work).map_err(|e| e.to_string())?;
+                    targets.insert(task.media.id);
+                    durable |= !task.media.request.private;
+                    task.resume();
+                }
+                if durable {
+                    self.save(&snapshot)?;
+                }
+                // A canceled worker may have exited during the save. Preserve
+                // its current handles and all unrelated workers' progress.
+                for task in self.tasks.lock().unwrap().iter_mut() {
+                    if targets.contains(&task.media.id) {
+                        task.resume();
+                    }
+                }
+            }
+            Action::Remove => {
+                let target = snapshot
+                    .iter_mut()
+                    .find(|t| !t.removed && Some(t.media.id) == id)
+                    .ok_or("Item não encontrado.")?;
+                target.removed = true;
+                if !target.media.request.private {
+                    self.save(&snapshot)?;
+                }
+                let mut tasks = self.tasks.lock().unwrap();
+                if let Some(index) = tasks.iter().position(|t| Some(t.media.id) == id) {
+                    let task = &mut tasks[index];
+                    if task.running.is_some() {
+                        // The writer also guards each final link/rename. A
+                        // committed name survives removal, later ones must stop.
+                        task.removed = true;
+                        task.cancel_worker();
+                    } else {
+                        let task = tasks.remove(index);
+                        if task.media.state != Status::Done {
+                            cleanup = Some((task.work, task.media.request.private));
+                        }
+                    }
+                }
+            }
+            _ => unreachable!("other actions handled above"),
+        }
         drop(writer);
         self.pump();
-        for (path, private) in cleanup {
+        if let Some((path, private)) = cleanup {
             self.release_work(&path, private);
         }
-        saved
+        Ok(())
     }
     // A paused process keeps its slot until it exits. Never start two writers for one task.
     fn pump(&self) {
@@ -597,6 +715,7 @@ impl Queue {
                     .as_ref()
                     .is_some_and(|f| !f.load(Ordering::Acquire))
                     && !t.media.priority
+                    && !t.publishing
                     && t.media.phase != "Processando"
                     && t.media.state == Status::Active
                     && t.media.completed == 0
@@ -621,6 +740,8 @@ impl Queue {
             let queue = self.clone();
             let cancel = Arc::new(AtomicBool::new(false));
             task.running = Some(cancel.clone());
+            #[cfg(test)]
+            self.hooks.reservations.fetch_add(1, Ordering::Relaxed);
             let info = self.cached_source(&task.media);
             let reserved = Instant::now();
             let promoted = task.promoted.take();
@@ -707,17 +828,27 @@ impl Queue {
                         result = queue.run(&m, &work, &cancel, None, started, promoted);
                     }
                 }
+                // Hold the lease through the worker epilogue, even if shutdown
+                // sees running == None before the worker can remove its files.
+                let lease = result.as_mut().ok().and_then(Option::take);
                 let mut cleanup = false;
+                let mut publishing = false;
                 let mut tasks = queue.tasks.lock().unwrap();
                 if let Some(t) = tasks.iter_mut().find(|t| t.media.id == m.id) {
                     t.running = None;
                     t.worker = None;
+                    publishing = std::mem::take(&mut t.publishing);
+                    t.publication = None;
                     t.media.speed = 0.;
-                    if !cancel.load(Ordering::Acquire) {
+                    // Shutdown may have set stopping just before it signals
+                    // cancellation. Leave that item for its synchronous pause.
+                    if !cancel.load(Ordering::Acquire)
+                        && (publishing || !queue.stopping.load(Ordering::Acquire))
+                    {
                         t.media.priority = false;
                         t.media.finished_at = statistics::now();
                         match result {
-                            Ok(()) if t.media.completed > 0 => {
+                            Ok(_) if t.media.completed > 0 => {
                                 t.media.state = Status::Done;
                                 t.media.percent = 100.;
                                 t.media.phase = "Concluído".into();
@@ -738,9 +869,27 @@ impl Queue {
                 drop(tasks);
                 queue.pump();
                 if cleanup || (m.request.private && queue.stopping.load(Ordering::Acquire)) {
-                    queue.release_work(&work, m.request.private);
+                    #[cfg(test)]
+                    queue.hooks.reach(test_support::Point::BeforeCleanup(m.id));
+                    if let Some(marker) = lease {
+                        if published_work::finish(marker).is_ok() {
+                            if let Some(t) = queue
+                                .tasks
+                                .lock()
+                                .unwrap()
+                                .iter_mut()
+                                .find(|t| t.media.id == m.id)
+                            {
+                                t.cleanup_marker = None;
+                            }
+                        }
+                    } else if m.request.private || !publishing {
+                        queue.release_work(&work, m.request.private);
+                    }
                 }
                 queue.persist_latest();
+                #[cfg(test)]
+                queue.hooks.reach(test_support::Point::WorkerFinished(m.id));
             });
             task.worker = Some(worker.thread().clone());
         }
@@ -753,9 +902,13 @@ impl Queue {
         info: Option<crate::preview::Source>,
         started: Instant,
         promoted: Option<Instant>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<tempfile::NamedTempFile>, String> {
         if cancel.load(Ordering::Acquire) {
             return Err("Cancelado.".into());
+        }
+        #[cfg(test)]
+        if self.hooks.simulate_transfer {
+            return self.hooks.transfer(m.id, cancel).map(|()| None);
         }
         let relay = self
             .governor
@@ -980,46 +1133,151 @@ impl Queue {
                 if cancel.load(Ordering::Acquire) {
                     return Err("Cancelado.".into());
                 }
+                // Prepare the sidecars before taking the cleanup inventory.
+                // Never add files discovered later to that inventory.
+                let mut missing = Vec::new();
+                let mut empty = Vec::new();
+                let mut prepared = Vec::new();
+                for (lang, file) in captions {
+                    if cancel.load(Ordering::Acquire) {
+                        return Err("Cancelado.".into());
+                    }
+                    if m.request.clip.is_some() {
+                        match window.ok_or(()).and_then(|w| w.trim_file(&file)) {
+                            Ok(Some(trimmed)) => prepared.push((lang, trimmed)),
+                            Ok(None) => empty.push(lang),
+                            Err(()) => missing.push(lang),
+                        }
+                    } else {
+                        prepared.push((lang, file));
+                    }
+                }
                 let bytes = output.metadata().map(|m| m.len()).unwrap_or(bytes);
-                let target = library::publish(
+                #[cfg(test)]
+                self.hooks.reach(test_support::Point::BeforePublish(m.id));
+                // Serialize the handoff with pause, removal and preemption.
+                // Never hold the task lock over filesystem or caption I/O.
+                {
+                    let mut tasks = self.tasks.lock().unwrap();
+                    let task = tasks
+                        .iter_mut()
+                        .find(|t| t.media.id == id)
+                        .ok_or("Cancelado.")?;
+                    if self.stopping.load(Ordering::Acquire)
+                        || task.removed
+                        || task.media.state != Status::Active
+                        || cancel.load(Ordering::Acquire)
+                    {
+                        return Err("Cancelado.".into());
+                    }
+                    task.publishing = true;
+                }
+                #[cfg(test)]
+                self.hooks.reach(test_support::Point::Publishing(id));
+                let acquire = || {
+                    let guard = self.disk.lock().unwrap();
+                    if self.publication_closed.load(Ordering::Acquire) {
+                        return Err(std::io::Error::other("Aplicativo encerrando."));
+                    }
+                    // Removal signals cancellation under this same writer,
+                    // including while the fallback copy runs without it.
+                    if cancel.load(Ordering::Acquire) {
+                        return Err(std::io::Error::other("Cancelado."));
+                    }
+                    Ok(guard)
+                };
+                // Prepare outside the writer lock. A marker failure must not
+                // prevent publication or authorize an unverified cleanup.
+                let marker = if !m.request.private {
+                    #[cfg(test)]
+                    let work = if self.hooks.fail_marker.load(Ordering::Relaxed) {
+                        std::path::Path::new("")
+                    } else {
+                        work
+                    };
+                    published_work::prepare(work).ok()
+                } else {
+                    None
+                };
+                if cancel.load(Ordering::Acquire) {
+                    return Ok(marker);
+                }
+                let (target, writer) = match library::publish_guarded(
                     &m.destination,
                     work,
                     &output,
                     group.as_deref(),
                     stem.as_deref(),
-                )
-                .map_err(|e| format!("Não foi possível salvar a mídia. {e}"))?;
+                    acquire,
+                    |src, dst| fs::hard_link(src, dst),
+                    #[cfg(test)]
+                    Some((&self.hooks, id)),
+                ) {
+                    Ok(published) => published,
+                    // Keep the locked inventory for the worker's cleanup.
+                    Err(_) if cancel.load(Ordering::Acquire) => return Ok(marker),
+                    Err(e) => return Err(format!("Não foi possível salvar a mídia. {e}")),
+                };
+                // Checkpoint the winning path before waiting for subtitles.
+                // Keep the writer until this snapshot is durable, but release
+                // the task mutex before any disk I/O.
+                let durable = !m.request.private && self.store.is_some();
+                let receipt = if durable {
+                    published_work::Receipt::capture(&target)
+                } else {
+                    None
+                };
+                let mut tasks = self.tasks.lock().unwrap();
+                if let Some(t) = tasks.iter_mut().find(|t| t.media.id == id) {
+                    t.media
+                        .finish_file(target.to_string_lossy().into_owned(), bytes);
+                    t.media.audio_warning = warning;
+                    t.publication = receipt;
+                    t.cleanup_marker = marker
+                        .as_ref()
+                        .and_then(|file| file.path().file_name()?.to_str())
+                        .map(str::to_owned);
+                }
+                let snapshot = durable.then(|| tasks.clone());
+                drop(tasks);
+                if let Some(snapshot) = snapshot {
+                    if let Err(e) = self.save_live(&snapshot) {
+                        eprintln!("Falha ao registrar publicação: {e}");
+                    }
+                }
+                drop(writer);
+                #[cfg(test)]
+                self.hooks.reach(test_support::Point::Published(m.id));
                 if m.request.audio() && !m.request.private {
                     self.remember_audio(&m.request, &target);
                 }
-                let mut missing = Vec::new();
-                let mut files = Vec::new();
-                let mut empty = Vec::new();
-                for (lang, file) in captions {
-                    let file = if m.request.clip.is_some() {
-                        match window.ok_or(()).and_then(|w| w.trim_file(&file)) {
-                            Ok(Some(file)) => file,
-                            Ok(None) => {
-                                empty.push(lang);
-                                continue;
-                            }
-                            Err(()) => {
-                                missing.push(lang);
-                                continue;
-                            }
-                        }
-                    } else {
-                        file
-                    };
+                for (lang, file) in prepared {
+                    if cancel.load(Ordering::Acquire) {
+                        break;
+                    }
                     let name = format!("{}.{lang}", target.file_stem().unwrap().to_string_lossy());
-                    match library::publish(
+                    match library::publish_guarded(
                         &m.destination,
                         work,
                         &file,
                         group.as_deref(),
                         Some(&name),
+                        acquire,
+                        |src, dst| fs::hard_link(src, dst),
+                        #[cfg(test)]
+                        None,
                     ) {
-                        Ok(p) => files.push(p.to_string_lossy().into_owned()),
+                        Ok((p, _writer)) => {
+                            if let Some(t) = self
+                                .tasks
+                                .lock()
+                                .unwrap()
+                                .iter_mut()
+                                .find(|t| t.media.id == id)
+                            {
+                                t.media.files.push(p.to_string_lossy().into_owned());
+                            }
+                        }
                         Err(_) => missing.push(lang),
                     }
                 }
@@ -1030,8 +1288,9 @@ impl Queue {
                     .iter_mut()
                     .find(|t| t.media.id == id)
                 {
-                    t.media.files.extend(files);
-                    t.media.audio_warning = warning;
+                    if cancel.load(Ordering::Acquire) {
+                        return Ok(marker);
+                    }
                     let mut notes = Vec::new();
                     if !missing.is_empty() {
                         notes.push(format!(
@@ -1043,11 +1302,10 @@ impl Queue {
                         notes.push(format!("Sem falas no trecho · {}", empty.join(", ")));
                     }
                     t.media.caption_warning = notes.join(" · ");
-                    t.media
-                        .finish_file(target.to_string_lossy().into_owned(), bytes);
                 }
+                return Ok(marker);
             }
-            Ok(())
+            Ok(None)
         } else if err.is_empty() {
             Err(format!("yt-dlp terminou com {status}"))
         } else {
@@ -1056,6 +1314,10 @@ impl Queue {
     }
 }
 
+#[cfg(test)]
+mod persistence_tests;
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
 

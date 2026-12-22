@@ -34,6 +34,7 @@ impl Queue {
         thread::spawn(move || {
             while !q.stopping.load(Ordering::Acquire) {
                 q.release_due(now_ms());
+                q.retry_if_due(Instant::now());
                 thread::sleep(Duration::from_secs(1));
             }
         });
@@ -51,16 +52,39 @@ impl Queue {
         if self.stopping.load(Ordering::Acquire) {
             return;
         }
-        let mut tasks = self.tasks.lock().unwrap();
-        for task in tasks.iter_mut().filter(|t| due(t)) {
+        let activate = |task: &mut Task| {
             task.media.scheduled_at = None;
             task.media.state = Status::Active;
             task.media.phase = "Na fila".into();
+        };
+        // Consume the public schedules together before any pump can see
+        // runnable tasks. A failed write leaves them due for the next tick.
+        let mut snapshot = self.tasks.lock().unwrap().clone();
+        let mut durable = false;
+        for task in snapshot
+            .iter_mut()
+            .filter(|t| due(t) && !t.media.request.private)
+        {
+            activate(task);
+            durable = true;
+        }
+        let saved = !durable || self.save(&snapshot).is_ok();
+        // A worker may have progressed during I/O. Apply only the scheduled
+        // transitions. Private transfers never depend on queue.json.
+        let mut tasks = self.tasks.lock().unwrap();
+        let mut released = false;
+        for task in tasks
+            .iter_mut()
+            .filter(|t| due(t) && (saved || t.media.request.private))
+        {
+            activate(task);
+            released = true;
         }
         drop(tasks);
         drop(writer);
-        self.schedule_save();
-        self.pump();
+        if released {
+            self.pump();
+        }
     }
     // Removing a schedule leaves the item paused. Only an explicit start releases it.
     pub fn reschedule(&self, id: u64, at: Option<u64>, start_now: bool) -> Result<(), String> {

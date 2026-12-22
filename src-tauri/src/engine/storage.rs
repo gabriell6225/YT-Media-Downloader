@@ -9,6 +9,23 @@ pub(super) fn write(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 impl Queue {
     pub fn restore(tools: PathBuf, default: PathBuf, dir: PathBuf) -> std::io::Result<Self> {
+        let q = Self::load_queue(tools, default, dir)?;
+        q.recover_published_work();
+        Ok(q)
+    }
+
+    fn recover_published_work(&self) {
+        // Startup is single-threaded. Resolve receipts only after portable
+        // paths have been rebased, before exposing the queue to the scheduler.
+        let mut tasks = self.tasks.lock().unwrap().clone();
+        for task in &mut tasks {
+            published_work::reconcile(task);
+        }
+        published_work::recover(&tasks);
+        *self.tasks.lock().unwrap() = tasks;
+    }
+
+    fn load_queue(tools: PathBuf, default: PathBuf, dir: PathBuf) -> std::io::Result<Self> {
         fs::create_dir_all(&dir)?;
         let mut q = Queue::new(tools, default);
         q.private_work = Arc::new(Mutex::new(private_work::PrivateWork::new(&dir)));
@@ -72,9 +89,6 @@ impl Queue {
         for task in &mut tasks {
             let m = &mut task.media;
             NEXT.fetch_max(m.id.saturating_add(1), Ordering::Relaxed);
-            if m.state == Status::Active {
-                m.state = Status::Paused;
-            }
             m.error = m.error.as_deref().map(crate::media::diagnostic);
             m.speed = 0.;
             m.eta = None;
@@ -108,8 +122,44 @@ impl Queue {
             return;
         }
         let snapshot = self.tasks.lock().unwrap().clone();
-        if let Err(e) = self.save(&snapshot) {
+        if let Err(e) = self.save_live(&snapshot) {
             eprintln!("{e}")
+        }
+    }
+
+    // Only changes already applied in memory may be retried (never a rejected
+    // resume or removal). A successful save supersedes any pending retry.
+    pub(super) fn save_live(&self, tasks: &[Task]) -> Result<(), String> {
+        let result = self.save(tasks);
+        if result.is_err() && !self.stopping.load(Ordering::Acquire) {
+            *self.retry_at.lock().unwrap() = Some(Instant::now() + Duration::from_secs(5));
+        }
+        result
+    }
+
+    #[cfg(any(windows, test))]
+    pub(super) fn retry_if_due(&self, now: Instant) {
+        if !self.retry_at.lock().unwrap().is_some_and(|at| at <= now) {
+            return;
+        }
+        let Ok(_writer) = self.disk.try_lock() else {
+            return;
+        };
+        // Recheck under the writer lock. Retry once, with fresh state, even
+        // if the original snapshot included a worker that has since exited.
+        if self.stopping.load(Ordering::Acquire)
+            || self
+                .retry_at
+                .lock()
+                .unwrap()
+                .take_if(|at| *at <= now)
+                .is_none()
+        {
+            return;
+        }
+        let snapshot = self.tasks.lock().unwrap().clone();
+        if let Err(e) = self.save(&snapshot) {
+            eprintln!("{e}");
         }
     }
 
@@ -128,8 +178,12 @@ impl Queue {
             .iter()
             .filter(|t| !t.removed && !t.media.request.private)
             .collect();
+        #[cfg(test)]
+        self.hooks.reach(test_support::Point::BeforeSave);
         write(path, &serde_json::to_vec(&keep).map_err(|e| e.to_string())?)
-            .map_err(|e| format!("Não foi possível salvar a fila: {e}"))
+            .map_err(|e| format!("Não foi possível salvar a fila: {e}"))?;
+        *self.retry_at.lock().unwrap() = None;
+        Ok(())
     }
 
     #[cfg(windows)]
@@ -223,7 +277,8 @@ impl Queue {
         let dir = root.join("Data");
         let default = root.join("Downloads");
         fs::create_dir_all(&default)?;
-        let q = Self::restore(tools, default, dir.clone())?;
+        // Do not inspect the previous portable location during recovery.
+        let q = Self::load_queue(tools, default, dir.clone())?;
         let marker = dir.join("location.json");
         if marker.exists() {
             let previous: PathBuf = serde_json::from_slice(&fs::read(&marker)?)?;
@@ -268,6 +323,7 @@ impl Queue {
             }
         }
         write(&marker, &serde_json::to_vec(root)?)?;
+        q.recover_published_work();
         Ok(q)
     }
 }

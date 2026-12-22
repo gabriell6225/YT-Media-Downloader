@@ -176,7 +176,7 @@ impl Index {
     }
 }
 
-// Publish only a finished file. A competing writer can never replace a previous download.
+#[cfg(test)]
 pub fn publish(
     root: &Path,
     work: &Path,
@@ -184,6 +184,79 @@ pub fn publish(
     group: Option<&str>,
     custom: Option<&str>,
 ) -> io::Result<PathBuf> {
+    publish_guarded(
+        root,
+        work,
+        file,
+        group,
+        custom,
+        || Ok(()),
+        |src, dst| fs::hard_link(src, dst),
+        None,
+    )
+    .map(|(path, ())| path)
+}
+
+// NamedTempFile's destructor cannot run on process exit. Let Windows discard
+// the staging file while the slow copy and sync run outside the writer lock.
+#[cfg(windows)]
+fn delete_on_close(file: &fs::File, delete: bool) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileDispositionInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
+    };
+    let info = FILE_DISPOSITION_INFO { DeleteFile: delete };
+    // SAFETY: the file owns the handle and the disposition buffer lives
+    // through this synchronous call. Only the staging handle has DELETE access.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileDispositionInfo,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn staging_file(dir: &Path) -> io::Result<tempfile::NamedTempFile> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::{
+            Foundation::{GENERIC_READ, GENERIC_WRITE},
+            Storage::FileSystem::DELETE,
+        };
+        let temp = tempfile::Builder::new().make_in(dir, |path| {
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
+                .open(path)
+        })?;
+        delete_on_close(temp.as_file(), true)?;
+        Ok(temp)
+    }
+    #[cfg(not(windows))]
+    tempfile::NamedTempFile::new_in(dir)
+}
+
+// Keep the commit guard until the caller has recorded the exact winning path.
+// Large copies and sync_all must never hold the queue writer.
+#[cfg_attr(test, allow(clippy::too_many_arguments))]
+pub(super) fn publish_guarded<G>(
+    root: &Path,
+    work: &Path,
+    file: &Path,
+    group: Option<&str>,
+    custom: Option<&str>,
+    acquire: impl Fn() -> io::Result<G>,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+    #[cfg(test)] hooks: Option<(&test_support::Hooks, u64)>,
+) -> io::Result<(PathBuf, G)> {
     if file.parent() != Some(work) || !file.is_file() || linked(&file.symlink_metadata()?) {
         return Err(io::Error::other("Saída inesperada do yt-dlp."));
     }
@@ -197,33 +270,55 @@ pub fn publish(
         .extension()
         .ok_or(io::Error::other("Arquivo sem extensão."))?
         .to_string_lossy();
+    let mut staged: Option<tempfile::NamedTempFile> = None;
     for i in 1..=9999 {
         let dest = dir.join(if i == 1 {
             format!("{stem}.{ext}")
         } else {
             format!("{stem} ({i}).{ext}")
         });
-        match fs::hard_link(file, &dest) {
-            Ok(()) => return Ok(dest),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(_) => {
-                // FAT/exFAT
-                let mut input = fs::File::open(file)?;
-                match fs::File::create_new(&dest) {
-                    Ok(mut output) => {
-                        if let Err(e) =
-                            io::copy(&mut input, &mut output).and_then(|_| output.sync_all())
-                        {
-                            drop(output);
-                            let _ = fs::remove_file(dest);
-                            return Err(e);
-                        }
-                        return Ok(dest);
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(e),
+        if staged.is_none() {
+            let guard = acquire()?;
+            #[cfg(test)]
+            let link = |src: &Path, dst: &Path| {
+                if hooks.is_some_and(|(h, _)| h.force_copy.load(Ordering::Relaxed)) {
+                    return Err(io::Error::other("simulated cross-volume copy"));
                 }
+                link(src, dst)
+            };
+            match link(file, &dest) {
+                Ok(()) => return Ok((dest, guard)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(_) => {}
             }
+            drop(guard);
+
+            // FAT/exFAT and cross-volume copies: never expose a partial final
+            // name. Recheck shutdown after copying and before the final rename.
+            let mut input = fs::File::open(file)?;
+            let mut temp = staging_file(&dir)?;
+            #[cfg(test)]
+            if let Some((h, id)) = hooks {
+                use std::io::Read;
+                io::copy(&mut input.by_ref().take(1024), temp.as_file_mut())?;
+                h.reach(test_support::Point::Copying(id));
+            }
+            io::copy(&mut input, temp.as_file_mut())?;
+            temp.as_file().sync_all()?;
+            staged = Some(temp);
+        }
+        let guard = acquire()?;
+        let temp = staged.take().unwrap();
+        #[cfg(windows)]
+        delete_on_close(temp.as_file(), false)?;
+        match temp.persist_noclobber(&dest) {
+            Ok(_) => return Ok((dest, guard)),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {
+                #[cfg(windows)]
+                delete_on_close(e.file.as_file(), true)?;
+                staged = Some(e.file);
+            }
+            Err(e) => return Err(e.error),
         }
     }
     Err(io::Error::other("Muitas cópias com o mesmo nome."))
@@ -316,6 +411,9 @@ impl Queue {
     }
     pub(super) fn remember_audio(&self, r: &Request, file: &Path) {
         let _disk = self.disk.lock().unwrap();
+        if self.publication_closed.load(Ordering::Acquire) {
+            return;
+        }
         let mut index = self.audio_index();
         let paths = index.0.entry(AudioIndex::key(r)).or_default();
         paths.retain(|p| p != file && p.is_file());
